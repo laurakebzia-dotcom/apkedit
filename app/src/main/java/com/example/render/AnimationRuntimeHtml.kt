@@ -11,7 +11,21 @@ package com.example.render
  */
 object AnimationRuntimeHtml {
 
+    fun isFullHtml(userCode: String): Boolean {
+        val head = userCode.trimStart().take(120).lowercase()
+        return head.startsWith("<!doctype") ||
+            head.startsWith("<html") ||
+            head.startsWith("<head") ||
+            head.startsWith("<body") ||
+            head.startsWith("<script") ||
+            head.startsWith("<canvas") ||
+            head.startsWith("<div")
+    }
+
     fun buildHtml(userCode: String, width: Int, height: Int): String {
+        if (isFullHtml(userCode)) {
+            return injectHtmlBridge(userCode)
+        }
         val safeCode = userCode.replace("</script>", "<\\/script>")
         return """
 <!DOCTYPE html>
@@ -420,6 +434,144 @@ window.__renderFrame(0, 300, 60);
 </body>
 </html>
 """
+    }
+
+    private fun injectHtmlBridge(rawHtml: String): String {
+        val bridge = """
+<script>
+(function(){
+  const __origNow = performance.now.bind(performance);
+  const __pageOrigin = __origNow();
+  let __virtualNow = null;
+  let __lastRafCb = null;
+  const __rafQueue = [];
+  const __origRaf = window.requestAnimationFrame.bind(window);
+
+  performance.now = function(){
+    return __virtualNow !== null ? (__pageOrigin + __virtualNow) : __origNow();
+  };
+
+  window.requestAnimationFrame = function(cb){
+    if (typeof cb === 'function') __lastRafCb = cb;
+    if (__virtualNow !== null) {
+      return __rafQueue.length + 1;
+    }
+    __rafQueue.push(cb);
+    return __origRaf(function(ts){
+      const i = __rafQueue.indexOf(cb);
+      if (i >= 0) __rafQueue.splice(i, 1);
+      if (__virtualNow === null) {
+        try { cb(ts); } catch (err) { __showErr(err); }
+      }
+    });
+  };
+
+  const __origGetCtx = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, attrs){
+    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+      attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+    }
+    return __origGetCtx.call(this, type, attrs);
+  };
+
+  function __installThreePolyfill(obj){
+    if (!obj || obj.CapsuleGeometry || !obj.CylinderGeometry) return;
+    obj.CapsuleGeometry = class CapsuleGeometry extends obj.CylinderGeometry {
+      constructor(radius, length, capSubdivisions, radialSegments){
+        const r = radius == null ? 1 : radius;
+        const l = length == null ? 1 : length;
+        const seg = Math.max(6, radialSegments || 8);
+        super(r, r, Math.max(0.001, l + r * 1.4), seg, 1, false);
+      }
+    };
+  }
+
+  let __threeRef = window.THREE;
+  try {
+    Object.defineProperty(window, 'THREE', {
+      configurable: true,
+      enumerable: true,
+      get: function(){ return __threeRef; },
+      set: function(v){
+        __threeRef = v;
+        __installThreePolyfill(v);
+      }
+    });
+  } catch (_e) {}
+
+  function __showErr(err){
+    const msg = err && err.message ? err.message : String(err || 'Unknown error');
+    let el = document.getElementById('__zf_err');
+    if (!el && document.body) {
+      el = document.createElement('div');
+      el.id = '__zf_err';
+      el.style.cssText = 'position:fixed;top:8px;left:8px;right:8px;z-index:99999;background:rgba(120,16,24,0.92);color:#fff;font:12px monospace;padding:8px 10px;border-radius:8px;';
+      document.body.appendChild(el);
+    }
+    if (el) el.textContent = 'JS Error: ' + msg;
+  }
+
+  window.addEventListener('error', function(e){
+    __showErr(e.error || e.message);
+  });
+
+  window.__renderFrame = function(frame, durationInFrames, fps){
+    if (window.THREE) __installThreePolyfill(window.THREE);
+    const safeFps = Math.max(1, fps || 60);
+    const ms = (frame / safeFps) * 1000;
+    __virtualNow = ms;
+    if (__lastRafCb) {
+      try { __lastRafCb(__pageOrigin + ms); } catch (err) { __showErr(err); }
+    }
+  };
+
+  window.__capturePng = function(frame, durationInFrames, fps){
+    window.__renderFrame(frame, durationInFrames, fps);
+    const glCanvas = document.querySelector('canvas');
+    if (!glCanvas) return '';
+    try {
+      const w = glCanvas.width || window.innerWidth || 720;
+      const h = glCanvas.height || window.innerHeight || 1280;
+      const out = document.createElement('canvas');
+      out.width = w; out.height = h;
+      const octx = out.getContext('2d');
+      octx.drawImage(glCanvas, 0, 0, w, h);
+      const cap = document.getElementById('caption');
+      if (cap && cap.textContent && cap.textContent.trim()) {
+        const text = cap.textContent.trim();
+        const fs = Math.max(20, Math.min(48, Math.round(Math.min(w, h) * 0.05)));
+        octx.font = '800 ' + fs + 'px Arial, sans-serif';
+        octx.textAlign = 'center';
+        octx.lineJoin = 'round';
+        octx.lineWidth = Math.max(4, Math.round(fs * 0.18));
+        octx.strokeStyle = '#18202b';
+        octx.strokeText(text, w / 2, h * 0.89);
+        octx.fillStyle = '#ffffff';
+        octx.fillText(text, w / 2, h * 0.89);
+      }
+      return out.toDataURL('image/png');
+    } catch (err) {
+      __showErr(err);
+      return '';
+    }
+  };
+})();
+</script>
+""".trimIndent()
+
+        val headCloseIdx = Regex("(?i)</head>").find(rawHtml)
+        if (headCloseIdx != null) {
+            return rawHtml.substring(0, headCloseIdx.range.first) +
+                "\n" + bridge + "\n" +
+                rawHtml.substring(headCloseIdx.range.first)
+        }
+        val headOpenIdx = Regex("(?i)<head[^>]*>").find(rawHtml)
+        if (headOpenIdx != null) {
+            return rawHtml.substring(0, headOpenIdx.range.last + 1) +
+                "\n" + bridge + "\n" +
+                rawHtml.substring(headOpenIdx.range.last + 1)
+        }
+        return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$bridge</head><body>$rawHtml</body></html>"
     }
 
     private fun quoteJsString(s: String): String {

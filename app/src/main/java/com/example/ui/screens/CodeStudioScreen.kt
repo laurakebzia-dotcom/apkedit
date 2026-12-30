@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
@@ -294,18 +296,30 @@ fun CodeStudioScreen(
                         }
                     }
 
-                    // Pure code API reference helper line (no preset templates)
-                    Text(
-                        text = "API: ctx, frame, fps, durationInFrames, progress, time, width, height, interpolate(), spring(), Easing, hypframe(), hypGlow(), drawTitleCard(), drawSubtitle(), THREE3D, stickman",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    // Pure code mode indicator + API hint (no preset templates)
+                    val isHtmlMode = remember(project.code) { AnimationRuntimeHtml.isFullHtml(project.code) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isHtmlMode) {
+                                "Mode: Full HTML / Three.js WebGL (CapsuleGeometry & Export MP4 aktif)"
+                            } else {
+                                "API JS: ctx, frame, fps, durationInFrames, progress, time, width, height, interpolate(), spring(), hypframe(), THREE3D, stickman"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = if (isHtmlMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
-                    // Monospace JS/Animation Code Editor
+                    // Monospace HTML/Three.js or JS Animation Code Editor
                     OutlinedTextField(
                         value = project.code,
                         onValueChange = onUpdateCode,
@@ -325,7 +339,7 @@ fun CodeStudioScreen(
                         maxLines = 18,
                         placeholder = {
                             Text(
-                                text = "// Tulis kode penuh video di sini...\n// ctx.fillStyle = '#070A10';\n// ctx.fillRect(0, 0, width, height);",
+                                text = "// Paste full <!doctype html> Three.js WebGL\n// atau tulis kode JS animasi langsung di sini...",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 12.sp
                             )
@@ -419,10 +433,12 @@ fun CodeStudioScreen(
                                     settings.javaScriptEnabled = true
                                     settings.allowFileAccess = false
                                     settings.allowContentAccess = false
-                                    settings.domStorageEnabled = false
+                                    settings.domStorageEnabled = true
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     settings.loadWithOverviewMode = true
                                     settings.useWideViewPort = true
                                     setBackgroundColor(android.graphics.Color.parseColor("#070A10"))
+                                    webChromeClient = WebChromeClient()
                                     webViewClient = object : WebViewClient() {
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             super.onPageFinished(view, url)
