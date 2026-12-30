@@ -283,6 +283,7 @@ private fun VaultItemCard(
                     kind = item.kind,
                     shapeCode = item.shapeCode,
                     colorHex = item.colorHex,
+                    roleStyle = item.roleStyle,
                     modifier = Modifier.fillMaxSize()
                 )
                 IconButton(

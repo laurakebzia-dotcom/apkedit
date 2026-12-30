@@ -14,7 +14,8 @@ data class VaultItem(
     val packTag: String,
     val colorHex: String,
     val defaultClip: String,
-    val shapeCode: Int // 0..7 procedural 3D silhouette family
+    val shapeCode: Int, // 0..7 procedural 3D silhouette family
+    val roleStyle: String = "AUTO"
 )
 
 object AssetCatalog {
@@ -148,18 +149,161 @@ object AssetCatalog {
         }
     }
 
-    val quickDockItems: List<VaultItem> by lazy {
+    val storyStickmanItems: List<VaultItem> by lazy {
         listOf(
+            VaultItem(
+                id = "stk_outlaw",
+                name = "Outlaw Kid",
+                kind = "CHARACTER",
+                category = "Historical Icons",
+                polyCountK = 12,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#E53935",
+                defaultClip = "WRENCH",
+                shapeCode = 7,
+                roleStyle = "OUTLAW"
+            ),
+            VaultItem(
+                id = "stk_sheriff",
+                name = "Sheriff",
+                kind = "CHARACTER",
+                category = "Historical Icons",
+                polyCountK = 14,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#D87A3C",
+                defaultClip = "LAUGH",
+                shapeCode = 7,
+                roleStyle = "SHERIFF"
+            ),
+            VaultItem(
+                id = "stk_police",
+                name = "Police Officer",
+                kind = "CHARACTER",
+                category = "Tactical Crew",
+                polyCountK = 12,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#1E88E5",
+                defaultClip = "WAVE",
+                shapeCode = 4,
+                roleStyle = "POLICE"
+            ),
+            VaultItem(
+                id = "stk_conductor",
+                name = "Rail Conductor",
+                kind = "CHARACTER",
+                category = "Rail Operators",
+                polyCountK = 13,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#3949AB",
+                defaultClip = "WAVE",
+                shapeCode = 0,
+                roleStyle = "CONDUCTOR"
+            ),
+            VaultItem(
+                id = "stk_getaway_car",
+                name = "Getaway Truck",
+                kind = "ASSET",
+                category = "Locomotives & Rail",
+                polyCountK = 28,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#FBC02D",
+                defaultClip = "DRIVE",
+                shapeCode = 0,
+                roleStyle = "GETAWAY_CAR"
+            ),
+            VaultItem(
+                id = "stk_sheriff_car",
+                name = "Sheriff Cruiser",
+                kind = "ASSET",
+                category = "Locomotives & Rail",
+                polyCountK = 26,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#263238",
+                defaultClip = "DRIVE",
+                shapeCode = 0,
+                roleStyle = "SHERIFF_CAR"
+            ),
+            VaultItem(
+                id = "stk_train",
+                name = "Midnight Express",
+                kind = "ASSET",
+                category = "Locomotives & Rail",
+                polyCountK = 42,
+                lodLevel = "2.5D • 60FPS",
+                packTag = "Stick2.5D",
+                colorHex = "#1F2937",
+                defaultClip = "DRIVE",
+                shapeCode = 0,
+                roleStyle = "TRAIN"
+            ),
+            VaultItem(
+                id = "stk_sparks",
+                name = "Rail Sparks VFX",
+                kind = "ASSET",
+                category = "Lighting & VFX",
+                polyCountK = 4,
+                lodLevel = "VFX • 60FPS",
+                packTag = "StickFX",
+                colorHex = "#FFD54F",
+                defaultClip = "SPARKS",
+                shapeCode = 7,
+                roleStyle = "SPARKS"
+            ),
+            VaultItem(
+                id = "stk_splash",
+                name = "Water Splash VFX",
+                kind = "ASSET",
+                category = "Lighting & VFX",
+                polyCountK = 5,
+                lodLevel = "VFX • 60FPS",
+                packTag = "StickFX",
+                colorHex = "#4FC3F7",
+                defaultClip = "SPLASH",
+                shapeCode = 7,
+                roleStyle = "SPLASH"
+            ),
+            VaultItem(
+                id = "stk_explosion",
+                name = "Impact Boom VFX",
+                kind = "ASSET",
+                category = "Lighting & VFX",
+                polyCountK = 6,
+                lodLevel = "VFX • 60FPS",
+                packTag = "StickFX",
+                colorHex = "#FF7043",
+                defaultClip = "EXPLODE",
+                shapeCode = 7,
+                roleStyle = "EXPLOSION"
+            ),
+            VaultItem(
+                id = "stk_gauge",
+                name = "56\" Gauge Callout",
+                kind = "ASSET",
+                category = "Props & Telemetry",
+                polyCountK = 2,
+                lodLevel = "HUD • 60FPS",
+                packTag = "StickFX",
+                colorHex = "#00E5FF",
+                defaultClip = "PULSE",
+                shapeCode = 5,
+                roleStyle = "GAUGE_CALLOUT"
+            )
+        )
+    }
+
+    val quickDockItems: List<VaultItem> by lazy {
+        storyStickmanItems + listOf(
             allItems.first { it.id == "chr_0001" },
-            allItems.first { it.id == "chr_0301" },
             allItems.first { it.id == "chr_0601" },
             allItems.first { it.id == "chr_1801" },
             allItems.first { it.id == "ast_0001" },
-            allItems.first { it.id == "ast_0601" },
-            allItems.first { it.id == "ast_1201" },
-            allItems.first { it.id == "ast_1801" },
-            allItems.first { it.id == "ast_3001" },
-            allItems.first { it.id == "ast_4201" }
+            allItems.first { it.id == "ast_1201" }
         )
     }
 
@@ -185,5 +329,6 @@ object AssetCatalog {
         }
     }
 
-    fun findById(id: String): VaultItem? = allItems.firstOrNull { it.id == id }
+    fun findById(id: String): VaultItem? =
+        storyStickmanItems.firstOrNull { it.id == id } ?: allItems.firstOrNull { it.id == id }
 }

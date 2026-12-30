@@ -16,6 +16,22 @@ sealed interface UiState<out T> {
 
 @Keep
 @IgnoreExtraProperties
+data class CaptionCue(
+    val id: String = "",
+    val text: String = "",
+    val startMs: Long = 0L,
+    val endMs: Long = 3000L
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "id" to id.take(40),
+        "text" to text.trim().take(120),
+        "startMs" to startMs.coerceIn(0L, MAX_DURATION_MS - 300L),
+        "endMs" to endMs.coerceIn(300L, MAX_DURATION_MS)
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
 data class SceneActor(
     val instanceId: String = "",
     val assetId: String = "",
@@ -31,7 +47,9 @@ data class SceneActor(
     val startMs: Long = 0L,
     val endMs: Long = 30000L,
     val animClip: String = "IDLE",
-    val trackIndex: Long = 0L
+    val trackIndex: Long = 0L,
+    val expression: String = "NEUTRAL",
+    val roleStyle: String = "AUTO"
 ) {
     fun toMap(): Map<String, Any> = mapOf(
         "instanceId" to instanceId,
@@ -48,7 +66,9 @@ data class SceneActor(
         "startMs" to startMs.coerceIn(0L, MAX_DURATION_MS - 500L),
         "endMs" to endMs.coerceIn(500L, MAX_DURATION_MS),
         "animClip" to animClip,
-        "trackIndex" to trackIndex.coerceIn(0L, 12L)
+        "trackIndex" to trackIndex.coerceIn(0L, 12L),
+        "expression" to expression,
+        "roleStyle" to roleStyle
     )
 }
 
@@ -59,14 +79,16 @@ data class StudioProject(
     val userId: String = "",
     val title: String = "",
     val description: String = "",
-    val stageId: String = "rail_bridge",
-    val durationMs: Long = 60000L,
+    val stageId: String = "stickman_valley",
+    val durationMs: Long = 30000L,
     val fps: Long = 60L,
     val resolution: String = "1080p",
-    val aspectRatio: String = "16:9",
-    val lightingPreset: String = "BLUE_HOUR",
-    val cameraPreset: String = "ORBIT_SLOW",
+    val aspectRatio: String = "9:16",
+    val lightingPreset: String = "VOLUMETRIC_SUN",
+    val cameraPreset: String = "TRACK_RIGHT",
     val actors: List<SceneActor> = emptyList(),
+    val captions: List<CaptionCue> = emptyList(),
+    val calloutLabel: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -112,6 +134,7 @@ data class FavoriteAsset(
 
 const val MAX_DURATION_MS: Long = 90_000L // 1.5 minutes max
 const val MAX_ACTORS_PER_SCENE: Int = 24
+const val MAX_CAPTIONS_PER_SCENE: Int = 30
 
 enum class StagePreset(
     val id: String,
@@ -121,6 +144,14 @@ enum class StagePreset(
     val defaultCamera: String,
     @DrawableRes val previewRes: Int?
 ) {
+    STICKMAN_VALLEY(
+        id = "stickman_valley",
+        title = "Stickman Valley",
+        subtitle = "2.5D alpine rail • Trestle, tunnel & river",
+        defaultLighting = "VOLUMETRIC_SUN",
+        defaultCamera = "TRACK_RIGHT",
+        previewRes = null
+    ),
     RAIL_BRIDGE(
         id = "rail_bridge",
         title = "Viaduct Bridge",
@@ -164,7 +195,7 @@ enum class StagePreset(
 
     companion object {
         fun fromId(id: String): StagePreset =
-            entries.firstOrNull { it.id == id } ?: RAIL_BRIDGE
+            entries.firstOrNull { it.id == id } ?: STICKMAN_VALLEY
     }
 }
 
@@ -194,11 +225,22 @@ enum class CameraPreset(val id: String, val label: String) {
     }
 }
 
-val ANIM_CLIPS = listOf("IDLE", "WALK", "INSPECT", "WAVE", "DRIVE", "HOVER", "ROTATE", "PULSE")
+val ANIM_CLIPS = listOf(
+    "IDLE", "WALK", "RUN", "DRIVE", "WRENCH", "WAVE",
+    "LAUGH", "JUMP", "INSPECT", "HOVER", "ROTATE", "PULSE",
+    "SPARKS", "SPLASH", "EXPLODE"
+)
+val CHARACTER_EXPRESSIONS = listOf("NEUTRAL", "SMUG", "LAUGH", "ANGRY", "SHOCKED", "HAPPY")
+val STICKMAN_ROLE_STYLES = listOf(
+    "AUTO", "OUTLAW", "SHERIFF", "POLICE", "CONDUCTOR",
+    "ENGINEER", "ASTRONAUT", "DIVER", "ROBOT",
+    "GETAWAY_CAR", "SHERIFF_CAR", "TRAIN",
+    "SPARKS", "SPLASH", "EXPLOSION", "GAUGE_CALLOUT"
+)
 val RESOLUTION_OPTIONS = listOf("720p", "1080p", "4K")
 val FPS_OPTIONS = listOf(24L, 30L, 60L)
 val CODEC_OPTIONS = listOf("H.264", "H.265", "ProRes")
-val ASPECT_OPTIONS = listOf("16:9", "9:16", "1:1")
+val ASPECT_OPTIONS = listOf("9:16", "16:9", "1:1")
 
 fun formatTimecode(ms: Long): String {
     val clamped = ms.coerceIn(0L, MAX_DURATION_MS)

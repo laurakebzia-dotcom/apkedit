@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 
 fun parseSafeColor(hex: String, fallback: Color = Color(0xFF00E5FF)): Color {
     return try {
@@ -29,13 +31,14 @@ fun VaultArtworkThumbnail(
     kind: String,
     shapeCode: Int,
     colorHex: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    roleStyle: String = "AUTO"
 ) {
     val accent = parseSafeColor(colorHex)
     Box(
         modifier = modifier.background(
             Brush.radialGradient(
-                colors = listOf(accent.copy(alpha = 0.22f), Color(0xFF0D121C))
+                colors = listOf(accent.copy(alpha = 0.24f), Color(0xFF0D121C))
             )
         )
     ) {
@@ -43,24 +46,50 @@ fun VaultArtworkThumbnail(
             // Subtle isometric CAD floor lines
             val gridColor = accent.copy(alpha = 0.14f)
             val cx = size.width / 2f
-            val base = size.height * 0.78f
+            val base = size.height * 0.80f
             drawLine(gridColor, Offset(cx - size.width * 0.42f, base), Offset(cx, base + size.height * 0.12f), 1.2f)
             drawLine(gridColor, Offset(cx + size.width * 0.42f, base), Offset(cx, base + size.height * 0.12f), 1.2f)
             drawLine(gridColor, Offset(cx - size.width * 0.42f, base), Offset(cx, base - size.height * 0.12f), 1.2f)
             drawLine(gridColor, Offset(cx + size.width * 0.42f, base), Offset(cx, base - size.height * 0.12f), 1.2f)
 
-            // Contact shadow
-            drawOval(
-                color = Color.Black.copy(alpha = 0.45f),
-                topLeft = Offset(cx - size.width * 0.24f, base - size.height * 0.06f),
-                size = Size(size.width * 0.48f, size.height * 0.12f)
-            )
-
             val unit = minOf(size.width, size.height)
-            if (kind == "CHARACTER") {
-                drawStylizedCharacter(cx, base, unit * 0.36f, accent, shapeCode)
+            if (roleStyle != "AUTO") {
+                drawIntoCanvas { composeCanvas ->
+                    val dummy = com.example.data.SceneActor(
+                        kind = kind,
+                        colorHex = colorHex,
+                        roleStyle = roleStyle,
+                        animClip = if (roleStyle == "SHERIFF") "LAUGH" else "IDLE",
+                        expression = when (roleStyle) {
+                            "OUTLAW" -> "SMUG"
+                            "SHERIFF" -> "LAUGH"
+                            else -> "HAPPY"
+                        }
+                    )
+                    com.example.render.StickmanCharacterPainter.drawActor(
+                        canvas = composeCanvas.nativeCanvas,
+                        actor = dummy,
+                        cx = cx,
+                        cy = base,
+                        s = unit * 0.34f,
+                        tSec = 0.4f,
+                        alpha = 1f,
+                        isSelected = false,
+                        isPlaying = false
+                    )
+                }
             } else {
-                drawStylizedAsset(cx, base, unit * 0.38f, accent, shapeCode)
+                // Contact shadow
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    topLeft = Offset(cx - size.width * 0.24f, base - size.height * 0.06f),
+                    size = Size(size.width * 0.48f, size.height * 0.12f)
+                )
+                if (kind == "CHARACTER") {
+                    drawStylizedCharacter(cx, base, unit * 0.36f, accent, shapeCode)
+                } else {
+                    drawStylizedAsset(cx, base, unit * 0.38f, accent, shapeCode)
+                }
             }
         }
     }

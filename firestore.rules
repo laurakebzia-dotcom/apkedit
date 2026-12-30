@@ -31,7 +31,7 @@ service cloud.firestore {
     }
 
     function isValidStage(stageId) {
-      return stageId in ['rail_bridge', 'orbital_dock', 'submarine_bay', 'cyber_grid', 'desert_monolith'];
+      return stageId in ['stickman_valley', 'rail_bridge', 'orbital_dock', 'submarine_bay', 'cyber_grid', 'desert_monolith'];
     }
 
     function isValidResolution(res) {
@@ -54,7 +54,9 @@ service cloud.firestore {
              data.lightingPreset in ['BLUE_HOUR', 'VOLUMETRIC_SUN', 'AMBER_ALERT', 'NOIR_CYAN', 'STUDIO_WHITE'] &&
              data.cameraPreset in ['STATIC', 'ORBIT_SLOW', 'DOLLY_IN', 'CRANE_UP', 'TRACK_RIGHT'] &&
              data.actors is list && data.actors.size() <= 24 &&
-             (data.actors.size() == 0 || data.actors[0] is map);
+             (data.actors.size() == 0 || data.actors[0] is map) &&
+             (!('captions' in data) || (data.captions is list && data.captions.size() <= 30 && (data.captions.size() == 0 || data.captions[0] is map))) &&
+             (!('calloutLabel' in data) || (data.calloutLabel is string && data.calloutLabel.size() <= 48));
     }
 
     function isValidRenderJob(data) {
@@ -96,7 +98,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'title', 'description', 'stageId', 'durationMs', 'fps',
                          'resolution', 'aspectRatio', 'lightingPreset', 'cameraPreset',
-                         'actors', 'createdAt', 'updatedAt'
+                         'actors', 'captions', 'calloutLabel', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
@@ -110,7 +112,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'title', 'description', 'stageId', 'durationMs', 'fps',
                          'resolution', 'aspectRatio', 'lightingPreset', 'cameraPreset',
-                         'actors', 'updatedAt'
+                         'actors', 'captions', 'calloutLabel', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(projectId);

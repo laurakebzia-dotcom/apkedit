@@ -135,6 +135,9 @@ class StudioRepository(private val db: FirebaseFirestore) {
             docPath = docRef.path
 
             val starterActors = if (seedStarterActors) buildStarterActors(stagePreset, safeDuration) else emptyList()
+            val starterCaptions = if (seedStarterActors) buildStarterCaptions(stagePreset, safeDuration) else emptyList()
+            val defaultAspect = if (stagePreset == StagePreset.STICKMAN_VALLEY) "9:16" else "16:9"
+            val defaultCallout = if (stagePreset == StagePreset.STICKMAN_VALLEY) "56\" vs 56½\"" else ""
 
             val payload = mapOf(
                 "userId" to uid,
@@ -144,10 +147,12 @@ class StudioRepository(private val db: FirebaseFirestore) {
                 "durationMs" to safeDuration,
                 "fps" to 60L,
                 "resolution" to "1080p",
-                "aspectRatio" to "16:9",
+                "aspectRatio" to defaultAspect,
                 "lightingPreset" to stagePreset.defaultLighting,
                 "cameraPreset" to stagePreset.defaultCamera,
                 "actors" to starterActors.take(MAX_ACTORS_PER_SCENE).map { it.toMap() },
+                "captions" to starterCaptions.take(MAX_CAPTIONS_PER_SCENE).map { it.toMap() },
+                "calloutLabel" to defaultCallout.take(48),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -163,10 +168,12 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     durationMs = safeDuration,
                     fps = 60L,
                     resolution = "1080p",
-                    aspectRatio = "16:9",
+                    aspectRatio = defaultAspect,
                     lightingPreset = stagePreset.defaultLighting,
                     cameraPreset = stagePreset.defaultCamera,
-                    actors = starterActors
+                    actors = starterActors,
+                    captions = starterCaptions,
+                    calloutLabel = defaultCallout
                 )
             )
         } catch (e: CancellationException) {
@@ -187,7 +194,7 @@ class StudioRepository(private val db: FirebaseFirestore) {
             val safeDuration = project.durationMs.coerceIn(1000L, MAX_DURATION_MS)
             val safeFps = if (project.fps in FPS_OPTIONS) project.fps else 60L
             val safeRes = if (project.resolution in RESOLUTION_OPTIONS) project.resolution else "1080p"
-            val safeAspect = if (project.aspectRatio in ASPECT_OPTIONS) project.aspectRatio else "16:9"
+            val safeAspect = if (project.aspectRatio in ASPECT_OPTIONS) project.aspectRatio else "9:16"
 
             val updates = mapOf(
                 "title" to project.title.trim().ifEmpty { "Untitled Scene" }.take(80),
@@ -200,6 +207,8 @@ class StudioRepository(private val db: FirebaseFirestore) {
                 "lightingPreset" to LightingPreset.fromId(project.lightingPreset).id,
                 "cameraPreset" to CameraPreset.fromId(project.cameraPreset).id,
                 "actors" to project.actors.take(MAX_ACTORS_PER_SCENE).map { it.toMap() },
+                "captions" to project.captions.take(MAX_CAPTIONS_PER_SCENE).map { it.toMap() },
+                "calloutLabel" to project.calloutLabel.trim().take(48),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.update(updates).await()
@@ -357,6 +366,88 @@ class StudioRepository(private val db: FirebaseFirestore) {
     private fun buildStarterActors(stage: StagePreset, durationMs: Long): List<SceneActor> {
         val midEnd = durationMs.coerceAtLeast(15000L)
         return when (stage) {
+            StagePreset.STICKMAN_VALLEY -> {
+                val t = { frac: Double -> (midEnd * frac).toLong().coerceIn(0L, midEnd) }
+                listOf(
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_getaway_car",
+                        name = "Getaway Truck",
+                        category = "Locomotives & Rail",
+                        kind = "ASSET",
+                        colorHex = "#FBC02D",
+                        x = 0.42, y = 0.68, z = 0.0, scale = 1.35, rotationDeg = 0.0,
+                        startMs = 0L, endMs = midEnd, animClip = "DRIVE", trackIndex = 0L,
+                        expression = "NEUTRAL", roleStyle = "GETAWAY_CAR"
+                    ),
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_outlaw",
+                        name = "Outlaw Kid",
+                        category = "Historical Icons",
+                        kind = "CHARACTER",
+                        colorHex = "#E53935",
+                        x = 0.24, y = 0.72, z = 0.2, scale = 1.15, rotationDeg = 0.0,
+                        startMs = 0L, endMs = midEnd, animClip = "WRENCH", trackIndex = 1L,
+                        expression = "SMUG", roleStyle = "OUTLAW"
+                    ),
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_sheriff_car",
+                        name = "Sheriff Cruiser",
+                        category = "Locomotives & Rail",
+                        kind = "ASSET",
+                        colorHex = "#263238",
+                        x = 0.74, y = 0.64, z = -0.1, scale = 1.12, rotationDeg = 0.0,
+                        startMs = t(0.10), endMs = t(0.84), animClip = "DRIVE", trackIndex = 2L,
+                        expression = "NEUTRAL", roleStyle = "SHERIFF_CAR"
+                    ),
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_sheriff",
+                        name = "Sheriff",
+                        category = "Historical Icons",
+                        kind = "CHARACTER",
+                        colorHex = "#D87A3C",
+                        x = 0.78, y = 0.58, z = 0.15, scale = 1.05, rotationDeg = 0.0,
+                        startMs = t(0.10), endMs = midEnd, animClip = "LAUGH", trackIndex = 3L,
+                        expression = "LAUGH", roleStyle = "SHERIFF"
+                    ),
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_sparks",
+                        name = "Rail Sparks",
+                        category = "Lighting & VFX",
+                        kind = "ASSET",
+                        colorHex = "#FFD54F",
+                        x = 0.44, y = 0.76, z = 0.3, scale = 1.15, rotationDeg = 0.0,
+                        startMs = t(0.30), endMs = t(0.65), animClip = "SPARKS", trackIndex = 4L,
+                        expression = "NEUTRAL", roleStyle = "SPARKS"
+                    ),
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_train",
+                        name = "Midnight Express",
+                        category = "Locomotives & Rail",
+                        kind = "ASSET",
+                        colorHex = "#1F2937",
+                        x = 0.62, y = 0.52, z = -0.3, scale = 1.25, rotationDeg = 0.0,
+                        startMs = t(0.62), endMs = midEnd, animClip = "DRIVE", trackIndex = 5L,
+                        expression = "NEUTRAL", roleStyle = "TRAIN"
+                    ),
+                    SceneActor(
+                        instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
+                        assetId = "stk_explosion",
+                        name = "Impact Boom",
+                        category = "Lighting & VFX",
+                        kind = "ASSET",
+                        colorHex = "#FF7043",
+                        x = 0.68, y = 0.58, z = 0.4, scale = 1.35, rotationDeg = 0.0,
+                        startMs = t(0.78), endMs = t(0.90), animClip = "EXPLODE", trackIndex = 6L,
+                        expression = "NEUTRAL", roleStyle = "EXPLOSION"
+                    )
+                )
+            }
             StagePreset.ORBITAL_DOCK -> listOf(
                 SceneActor(
                     instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
@@ -366,7 +457,8 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     kind = "CHARACTER",
                     colorHex = "#00E5FF",
                     x = 0.36, y = 0.58, z = 0.1, scale = 1.05, rotationDeg = -10.0,
-                    startMs = 0L, endMs = midEnd, animClip = "INSPECT", trackIndex = 0L
+                    startMs = 0L, endMs = midEnd, animClip = "INSPECT", trackIndex = 0L,
+                    roleStyle = "ASTRONAUT"
                 ),
                 SceneActor(
                     instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
@@ -386,7 +478,8 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     kind = "CHARACTER",
                     colorHex = "#00E676",
                     x = 0.52, y = 0.34, z = 0.2, scale = 0.9, rotationDeg = 20.0,
-                    startMs = 2000L, endMs = midEnd, animClip = "HOVER", trackIndex = 2L
+                    startMs = 2000L, endMs = midEnd, animClip = "HOVER", trackIndex = 2L,
+                    roleStyle = "ROBOT"
                 )
             )
             StagePreset.SUBMARINE_BAY -> listOf(
@@ -408,7 +501,8 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     kind = "CHARACTER",
                     colorHex = "#FFB300",
                     x = 0.30, y = 0.64, z = 0.2, scale = 1.0, rotationDeg = 12.0,
-                    startMs = 0L, endMs = midEnd, animClip = "WALK", trackIndex = 1L
+                    startMs = 0L, endMs = midEnd, animClip = "WALK", trackIndex = 1L,
+                    roleStyle = "DIVER"
                 )
             )
             else -> listOf(
@@ -420,7 +514,8 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     kind = "ASSET",
                     colorHex = "#EDF2F7",
                     x = 0.54, y = 0.48, z = -0.1, scale = 1.35, rotationDeg = -8.0,
-                    startMs = 0L, endMs = midEnd, animClip = "DRIVE", trackIndex = 0L
+                    startMs = 0L, endMs = midEnd, animClip = "DRIVE", trackIndex = 0L,
+                    roleStyle = "TRAIN"
                 ),
                 SceneActor(
                     instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
@@ -430,7 +525,8 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     kind = "CHARACTER",
                     colorHex = "#00E5FF",
                     x = 0.34, y = 0.62, z = 0.25, scale = 1.05, rotationDeg = 14.0,
-                    startMs = 0L, endMs = midEnd, animClip = "INSPECT", trackIndex = 1L
+                    startMs = 0L, endMs = midEnd, animClip = "INSPECT", trackIndex = 1L,
+                    roleStyle = "ENGINEER"
                 ),
                 SceneActor(
                     instanceId = "inst_${UUID.randomUUID().toString().take(8)}",
@@ -443,6 +539,27 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     startMs = 1500L, endMs = midEnd, animClip = "PULSE", trackIndex = 2L
                 )
             )
+        }
+    }
+
+    private fun buildStarterCaptions(stage: StagePreset, durationMs: Long): List<CaptionCue> {
+        val midEnd = durationMs.coerceAtLeast(15000L)
+        if (stage != StagePreset.STICKMAN_VALLEY) return emptyList()
+        val lines = listOf(
+            "He pulls all four tires off his getaway car",
+            "With the sheriff and deputies right behind him",
+            "He rolls onto the railroad tracks and drops in",
+            "Steel rims hug the 56½-inch rails — sparks flying!",
+            "The sheriff follows on rubber — every tie kicks hard",
+            "Then the rails start to hum... Midnight Express!",
+            "The sheriff jumps — the river catches him!",
+            "He blocked every road, never checked the timetable."
+        )
+        val step = (midEnd / lines.size).coerceAtLeast(1000L)
+        return lines.mapIndexed { idx, text ->
+            val start = idx * step
+            val end = if (idx == lines.lastIndex) midEnd else (start + step).coerceAtMost(midEnd)
+            CaptionCue(id = "cap_${idx + 1}", text = text, startMs = start, endMs = end)
         }
     }
 }

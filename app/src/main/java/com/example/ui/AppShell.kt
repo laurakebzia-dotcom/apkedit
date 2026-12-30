@@ -108,6 +108,9 @@ fun StudioAppShell(
     val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
+    val isExportingVideo by viewModel.isExportingVideo.collectAsStateWithLifecycle()
+    val videoExportProgress by viewModel.videoExportProgress.collectAsStateWithLifecycle()
+    val videoExportStatus by viewModel.videoExportStatus.collectAsStateWithLifecycle()
     val playheadMs by viewModel.playheadMs.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val loopEnabled by viewModel.loopEnabled.collectAsStateWithLifecycle()
@@ -254,12 +257,15 @@ fun StudioAppShell(
                             hasUnsavedChanges = hasUnsavedChanges,
                             isSaving = isSaving,
                             isExporting = isExporting,
+                            isExportingVideo = isExportingVideo,
+                            videoExportProgress = videoExportProgress,
+                            videoExportStatus = videoExportStatus,
                             onCreateStarterProject = {
                                 viewModel.createProject(
-                                    "Viaduct Cutaway EP01",
-                                    "Documentary 3D cutaway scene.",
-                                    StagePreset.RAIL_BRIDGE,
-                                    60000L
+                                    "Getaway Car On Train Tracks",
+                                    "2.5D stickman story with outlaw, sheriff, sparks & Midnight Express.",
+                                    StagePreset.STICKMAN_VALLEY,
+                                    30000L
                                 )
                             },
                             onSelectActor = viewModel::selectActor,
@@ -268,20 +274,26 @@ fun StudioAppShell(
                             onUpdateActor = viewModel::updateSelectedActor,
                             onDuplicateActor = viewModel::duplicateSelectedActor,
                             onDeleteActor = viewModel::deleteSelectedActor,
-                            onUpdateMeta = { stageId, dur, light, cam, aspect ->
+                            onUpdateMeta = { stageId, dur, fps, light, cam, aspect ->
                                 viewModel.updateProjectMeta(
                                     stageId = stageId,
                                     durationMs = dur,
+                                    fps = fps,
                                     lightingPreset = light,
                                     cameraPreset = cam,
                                     aspectRatio = aspect
                                 )
                             },
+                            onUpdateCallout = viewModel::updateCalloutLabel,
+                            onAddCaption = viewModel::addCaptionCue,
+                            onUpdateCaption = viewModel::updateCaptionCue,
+                            onDeleteCaption = viewModel::deleteCaptionCue,
                             onTogglePlayback = viewModel::togglePlayback,
                             onToggleLoop = viewModel::toggleLoop,
                             onSeek = viewModel::seekTo,
                             onSave = { viewModel.saveActiveProject() },
                             onExportFrame = viewModel::exportFrame,
+                            onExportVideo = viewModel::exportVideoMp4,
                             onSendToCloudRender = { proj ->
                                 viewModel.queueCloudRender(proj, proj.resolution, proj.fps, "H.265")
                             },

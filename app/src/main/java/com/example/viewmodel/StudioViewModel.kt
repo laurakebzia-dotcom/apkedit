@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AssetCatalog
+import com.example.data.CaptionCue
 import com.example.data.FavoriteAsset
 import com.example.data.MAX_ACTORS_PER_SCENE
+import com.example.data.MAX_CAPTIONS_PER_SCENE
 import com.example.data.MAX_DURATION_MS
 import com.example.data.RenderJob
 import com.example.data.SceneActor
@@ -15,6 +17,7 @@ import com.example.data.StudioRepository
 import com.example.data.UiState
 import com.example.data.VaultItem
 import com.example.util.FrameExporter
+import com.example.util.StickmanVideoExporter
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -91,6 +94,15 @@ class StudioViewModel(
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+
+    private val _isExportingVideo = MutableStateFlow(false)
+    val isExportingVideo: StateFlow<Boolean> = _isExportingVideo.asStateFlow()
+
+    private val _videoExportProgress = MutableStateFlow(0f)
+    val videoExportProgress: StateFlow<Float> = _videoExportProgress.asStateFlow()
+
+    private val _videoExportStatus = MutableStateFlow("")
+    val videoExportStatus: StateFlow<String> = _videoExportStatus.asStateFlow()
 
     private val _playheadMs = MutableStateFlow(0L)
     val playheadMs: StateFlow<Long> = _playheadMs.asStateFlow()
@@ -277,7 +289,14 @@ class StudioViewModel(
             startMs = start,
             endMs = end.coerceAtLeast(start + 1000L),
             animClip = item.defaultClip,
-            trackIndex = (current.actors.size % 6).toLong()
+            trackIndex = (current.actors.size % 6).toLong(),
+            expression = when (item.roleStyle) {
+                "OUTLAW" -> "SMUG"
+                "SHERIFF" -> "LAUGH"
+                "POLICE", "CONDUCTOR" -> "HAPPY"
+                else -> "NEUTRAL"
+            },
+            roleStyle = item.roleStyle
         )
         _editorProject.value = current.copy(actors = current.actors + newActor)
         _selectedActorId.value = instanceId
@@ -409,6 +428,80 @@ class StudioViewModel(
             }.onFailure { e ->
                 _toastMessage.value = e.localizedMessage ?: "Export failed"
             }
+        }
+    }
+
+    fun exportVideoMp4(context: Context) {
+        val project = _editorProject.value ?: run {
+            _toastMessage.value = "Open a project on Stage to export MP4 video"
+            return
+        }
+        if (_isExportingVideo.value) return
+        if (_isPlaying.value) togglePlayback()
+        viewModelScope.launch {
+            _isExportingVideo.value = true
+            _videoExportProgress.value = 0.02f
+            _videoExportStatus.value = "Preparing ${project.fps}FPS ${project.aspectRatio} encoder..."
+            val result = StickmanVideoExporter.exportAndShareMp4(
+                context = context,
+                project = project,
+                maxDurationMs = project.durationMs.coerceAtMost(20_000L),
+                onProgress = { pct, status ->
+                    _videoExportProgress.value = pct
+                    _videoExportStatus.value = status
+                }
+            )
+            _isExportingVideo.value = false
+            result.onSuccess { out ->
+                _toastMessage.value = "MP4 ready: ${out.fileName} (${out.frameCount} frames, ${out.sizeKb} KB)"
+            }.onFailure { e ->
+                _toastMessage.value = "Video export failed: ${e.localizedMessage ?: "Codec error"}"
+            }
+        }
+    }
+
+    fun updateCalloutLabel(label: String) {
+        _editorProject.update { current ->
+            current ?: return@update null
+            _hasUnsavedChanges.value = true
+            current.copy(calloutLabel = label.take(48))
+        }
+    }
+
+    fun addCaptionCue(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        _editorProject.update { current ->
+            current ?: return@update null
+            if (current.captions.size >= MAX_CAPTIONS_PER_SCENE) return@update current
+            val start = _playheadMs.value.coerceIn(0L, (current.durationMs - 1000L).coerceAtLeast(0L))
+            val end = (start + 4000L).coerceAtMost(current.durationMs)
+            val cue = CaptionCue(
+                id = "cap_${UUID.randomUUID().toString().take(8)}",
+                text = clean.take(120),
+                startMs = start,
+                endMs = end
+            )
+            _hasUnsavedChanges.value = true
+            current.copy(captions = (current.captions + cue).sortedBy { it.startMs })
+        }
+    }
+
+    fun updateCaptionCue(id: String, text: String) {
+        _editorProject.update { current ->
+            current ?: return@update null
+            _hasUnsavedChanges.value = true
+            current.copy(captions = current.captions.map {
+                if (it.id == id) it.copy(text = text.take(120)) else it
+            })
+        }
+    }
+
+    fun deleteCaptionCue(id: String) {
+        _editorProject.update { current ->
+            current ?: return@update null
+            _hasUnsavedChanges.value = true
+            current.copy(captions = current.captions.filterNot { it.id == id })
         }
     }
 

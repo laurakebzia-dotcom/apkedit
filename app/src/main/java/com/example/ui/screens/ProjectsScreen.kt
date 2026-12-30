@@ -51,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -139,7 +141,7 @@ fun ProjectsScreen(
                         )
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(StagePreset.entries.filter { it.previewRes != null }) { preset ->
+                        items(StagePreset.entries.filter { it == StagePreset.STICKMAN_VALLEY || it.previewRes != null }) { preset ->
                             StageTemplateCard(
                                 preset = preset,
                                 onClick = {
@@ -209,10 +211,10 @@ fun ProjectsScreen(
                             EmptyProjectsCard(
                                 onCreateStarter = {
                                     onCreateProject(
-                                        "Viaduct Cutaway EP01",
-                                        "High-speed engineering explainer with 60FPS camera orbit.",
-                                        StagePreset.RAIL_BRIDGE,
-                                        60000L
+                                        "Getaway Car On Train Tracks",
+                                        "2.5D stickman story with outlaw, sheriff, sparks & Midnight Express.",
+                                        StagePreset.STICKMAN_VALLEY,
+                                        30000L
                                     )
                                 }
                             )
@@ -232,7 +234,7 @@ fun ProjectsScreen(
 
         FloatingActionButton(
             onClick = {
-                presetForDialog = StagePreset.RAIL_BRIDGE
+                presetForDialog = StagePreset.STICKMAN_VALLEY
                 showCreateDialog = true
             },
             containerColor = MaterialTheme.colorScheme.primary,
@@ -334,14 +336,54 @@ private fun StageTemplateCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             ) {
-                AsyncImage(
-                    model = preset.previewRes,
-                    contentDescription = preset.title,
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (preset.previewRes != null) {
+                    AsyncImage(
+                        model = preset.previewRes,
+                        contentDescription = preset.title,
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawIntoCanvas { c ->
+                            com.example.render.StickmanSceneRenderer.renderFrame(
+                                canvas = c.nativeCanvas,
+                                width = size.width.toInt().coerceAtLeast(1),
+                                height = size.height.toInt().coerceAtLeast(1),
+                                project = StudioProject(
+                                    stageId = preset.id,
+                                    durationMs = 30000L,
+                                    aspectRatio = "16:9",
+                                    lightingPreset = preset.defaultLighting,
+                                    cameraPreset = preset.defaultCamera,
+                                    actors = listOf(
+                                        com.example.data.SceneActor(
+                                            kind = "ASSET", roleStyle = "GETAWAY_CAR",
+                                            x = 0.45, y = 0.72, scale = 1.18, colorHex = "#FBC02D",
+                                            startMs = 0L, endMs = 30000L
+                                        ),
+                                        com.example.data.SceneActor(
+                                            kind = "CHARACTER", roleStyle = "OUTLAW",
+                                            x = 0.24, y = 0.76, scale = 1.05, animClip = "WRENCH",
+                                            expression = "SMUG", colorHex = "#E53935",
+                                            startMs = 0L, endMs = 30000L
+                                        ),
+                                        com.example.data.SceneActor(
+                                            kind = "CHARACTER", roleStyle = "SHERIFF",
+                                            x = 0.78, y = 0.72, scale = 1.02, animClip = "LAUGH",
+                                            expression = "LAUGH", colorHex = "#D87A3C",
+                                            startMs = 0L, endMs = 30000L
+                                        )
+                                    )
+                                ),
+                                playheadMs = 4000L,
+                                isPlaying = true
+                            )
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -353,15 +395,19 @@ private fun StageTemplateCard(
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    color = if (preset == StagePreset.STICKMAN_VALLEY) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                    },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                 ) {
                     Text(
-                        text = "HD 3D",
+                        text = if (preset == StagePreset.STICKMAN_VALLEY) "2.5D • 60FPS" else "HD 3D",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = if (preset == StagePreset.STICKMAN_VALLEY) Color.Black else MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -425,6 +471,19 @@ private fun ProjectCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                } else if (stage == StagePreset.STICKMAN_VALLEY) {
+                    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawIntoCanvas { c ->
+                            com.example.render.StickmanSceneRenderer.renderFrame(
+                                canvas = c.nativeCanvas,
+                                width = size.width.toInt().coerceAtLeast(1),
+                                height = size.height.toInt().coerceAtLeast(1),
+                                project = project.copy(captions = emptyList(), calloutLabel = ""),
+                                playheadMs = 2000L,
+                                isPlaying = false
+                            )
+                        }
+                    }
                 } else {
                     Icon(
                         imageVector = Icons.Filled.ViewInAr,
@@ -515,13 +574,13 @@ private fun EmptyProjectsCard(onCreateStarter: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Launch Your First Cutaway",
+                text = "Create 2.5D Stickman Videos",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Start with a pre-staged 3D documentary viaduct scene packed with draggable rigs, lighting presets, and a 60-second HD timeline.",
+                text = "Start with our alpine rail valley story pack — expressive stickman rigs, vintage getaway truck, Midnight Express, sparks VFX, bold subtitles, and 60 FPS MP4 export.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -532,7 +591,7 @@ private fun EmptyProjectsCard(onCreateStarter: () -> Unit) {
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Launch Viaduct Starter")
+                Text("Launch Getaway Tracks (2.5D)")
             }
         }
     }

@@ -319,3 +319,40 @@ test("FavoriteAsset enforces owner isolation and immutable records", async () =>
   await assertFails(favRef.update({ name: "Modified" }));
   await assertSucceeds(favRef.delete());
 });
+
+test("Owner can create and update stickman_valley project with captions and calloutLabel", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+  const projectRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("projects")
+    .doc("proj_stickman_01");
+
+  const payload = {
+    ...validProjectPayload(ALICE_UID, now),
+    stageId: "stickman_valley",
+    aspectRatio: "9:16",
+    captions: [
+      { id: "cap_1", text: "He pulls all four tires off!", startMs: 0, endMs: 4000 },
+    ],
+    calloutLabel: '56" vs 56½"',
+  };
+
+  await assertSucceeds(projectRef.set(payload));
+  await assertSucceeds(
+    projectRef.update({
+      calloutLabel: "STANDARD GAUGE 56.5",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Oversized calloutLabel must fail
+  await assertFails(
+    projectRef.update({
+      calloutLabel: "X".repeat(60),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
