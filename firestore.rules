@@ -1,0 +1,173 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStage(stageId) {
+      return stageId in ['rail_bridge', 'orbital_dock', 'submarine_bay', 'cyber_grid', 'desert_monolith'];
+    }
+
+    function isValidResolution(res) {
+      return res in ['720p', '1080p', '4K'];
+    }
+
+    function isValidFps(fps) {
+      return fps is int && (fps == 24 || fps == 30 || fps == 60);
+    }
+
+    function isValidProject(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() <= 280 &&
+             isValidStage(data.stageId) &&
+             data.durationMs is int && data.durationMs >= 1000 && data.durationMs <= 90000 &&
+             isValidFps(data.fps) &&
+             isValidResolution(data.resolution) &&
+             data.aspectRatio in ['16:9', '9:16', '1:1'] &&
+             data.lightingPreset in ['BLUE_HOUR', 'VOLUMETRIC_SUN', 'AMBER_ALERT', 'NOIR_CYAN', 'STUDIO_WHITE'] &&
+             data.cameraPreset in ['STATIC', 'ORBIT_SLOW', 'DOLLY_IN', 'CRANE_UP', 'TRACK_RIGHT'] &&
+             data.actors is list && data.actors.size() <= 24 &&
+             (data.actors.size() == 0 || data.actors[0] is map);
+    }
+
+    function isValidRenderJob(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.projectId) &&
+             data.projectTitle is string && data.projectTitle.size() >= 1 && data.projectTitle.size() <= 80 &&
+             isValidStage(data.stageId) &&
+             isValidResolution(data.resolution) &&
+             isValidFps(data.fps) &&
+             data.codec in ['H.264', 'H.265', 'ProRes'] &&
+             data.durationMs is int && data.durationMs >= 1000 && data.durationMs <= 90000 &&
+             data.status in ['QUEUED', 'RENDERING', 'COMPLETED', 'FAILED', 'CANCELLED'] &&
+             data.progress is int && data.progress >= 0 && data.progress <= 100 &&
+             data.estimatedSeconds is int && data.estimatedSeconds >= 1 && data.estimatedSeconds <= 600 &&
+             data.outputSizeMb is int && data.outputSizeMb >= 0 && data.outputSizeMb <= 10000 &&
+             data.cloudNodeRegion is string && data.cloudNodeRegion.size() >= 1 && data.cloudNodeRegion.size() <= 40;
+    }
+
+    function isValidFavorite(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.assetId) &&
+             data.kind in ['CHARACTER', 'ASSET'] &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 48 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'stageId', 'durationMs', 'fps',
+                         'resolution', 'aspectRatio', 'lightingPreset', 'cameraPreset',
+                         'actors', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'stageId', 'durationMs', 'fps',
+                         'resolution', 'aspectRatio', 'lightingPreset', 'cameraPreset',
+                         'actors', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'stageId', 'durationMs', 'fps',
+                         'resolution', 'aspectRatio', 'lightingPreset', 'cameraPreset',
+                         'actors', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+
+    match /users/{userId}/renderJobs/{jobId} {
+      allow get: if isOwner(userId) && isValidId(jobId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(jobId) &&
+                       isValidRenderJob(incoming()) &&
+                       incoming().status == 'QUEUED' &&
+                       incoming().progress == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'projectId', 'projectTitle', 'stageId', 'resolution', 'fps',
+                         'codec', 'durationMs', 'status', 'progress', 'estimatedSeconds',
+                         'outputSizeMb', 'cloudNodeRegion', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'projectId', 'projectTitle', 'stageId', 'resolution', 'fps',
+                         'codec', 'durationMs', 'status', 'progress', 'estimatedSeconds',
+                         'outputSizeMb', 'cloudNodeRegion', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId));
+
+      allow update: if isOwner(userId) &&
+                       isValidId(jobId) &&
+                       isValidRenderJob(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().projectId == existing().projectId &&
+                       incoming().createdAt == existing().createdAt &&
+                       !(existing().status in ['COMPLETED', 'FAILED', 'CANCELLED']) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'progress', 'outputSizeMb', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(jobId);
+    }
+
+    match /users/{userId}/favorites/{assetId} {
+      allow get: if isOwner(userId) && isValidId(assetId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(assetId) &&
+                       isValidFavorite(incoming()) &&
+                       incoming().assetId == assetId &&
+                       incoming().keys().hasAll(['userId', 'assetId', 'kind', 'category', 'name', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'assetId', 'kind', 'category', 'name', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(assetId);
+    }
+  }
+}

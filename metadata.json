@@ -1,0 +1,8 @@
+{
+  "name": "Remix ZeroFrame",
+  "description": "3D HD animation studio inspired by engineering documentaries with drag-and-drop scene editor, massive character \u0026 asset vault, 90-second timeline, and cloud rendering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

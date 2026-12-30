@@ -1,0 +1,123 @@
+{
+  "entities": {
+    "StudioProject": {
+      "title": "StudioProject",
+      "description": "A 3D HD animation project with stage preset, camera/lighting configuration, 90-second max timeline, and bounded list of placed scene actors.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of project owner." },
+        "title": { "type": "string", "description": "Project title (1..80 chars)." },
+        "description": { "type": "string", "description": "Short project notes (0..280 chars)." },
+        "stageId": {
+          "type": "string",
+          "enum": ["rail_bridge", "orbital_dock", "submarine_bay", "cyber_grid", "desert_monolith"],
+          "description": "3D stage preset identifier."
+        },
+        "durationMs": { "type": "integer", "description": "Timeline duration in ms (1000..90000, max 1.5 min)." },
+        "fps": { "type": "integer", "description": "Frame rate (24, 30, or 60)." },
+        "resolution": { "type": "string", "enum": ["720p", "1080p", "4K"] },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "9:16", "1:1"] },
+        "lightingPreset": {
+          "type": "string",
+          "enum": ["BLUE_HOUR", "VOLUMETRIC_SUN", "AMBER_ALERT", "NOIR_CYAN", "STUDIO_WHITE"]
+        },
+        "cameraPreset": {
+          "type": "string",
+          "enum": ["STATIC", "ORBIT_SLOW", "DOLLY_IN", "CRANE_UP", "TRACK_RIGHT"]
+        },
+        "actors": {
+          "type": "array",
+          "description": "Bounded native list of up to 24 placed characters/assets on the 3D stage."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId", "title", "description", "stageId", "durationMs", "fps",
+        "resolution", "aspectRatio", "lightingPreset", "cameraPreset",
+        "actors", "createdAt", "updatedAt"
+      ]
+    },
+    "RenderJob": {
+      "title": "RenderJob",
+      "description": "A cloud rendering queue record linked to a StudioProject.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectTitle": { "type": "string" },
+        "stageId": {
+          "type": "string",
+          "enum": ["rail_bridge", "orbital_dock", "submarine_bay", "cyber_grid", "desert_monolith"]
+        },
+        "resolution": { "type": "string", "enum": ["720p", "1080p", "4K"] },
+        "fps": { "type": "integer" },
+        "codec": { "type": "string", "enum": ["H.264", "H.265", "ProRes"] },
+        "durationMs": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": ["QUEUED", "RENDERING", "COMPLETED", "FAILED", "CANCELLED"]
+        },
+        "progress": { "type": "integer", "description": "0..100 percentage." },
+        "estimatedSeconds": { "type": "integer" },
+        "outputSizeMb": { "type": "integer" },
+        "cloudNodeRegion": { "type": "string" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId", "projectId", "projectTitle", "stageId", "resolution", "fps",
+        "codec", "durationMs", "status", "progress", "estimatedSeconds",
+        "outputSizeMb", "cloudNodeRegion", "createdAt", "updatedAt"
+      ]
+    },
+    "FavoriteAsset": {
+      "title": "FavoriteAsset",
+      "description": "Bookmarked character or 3D asset from the procedural studio vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "assetId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["CHARACTER", "ASSET"] },
+        "category": { "type": "string" },
+        "name": { "type": "string" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "assetId", "kind", "category", "name", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StudioProject" },
+      "description": "User-isolated 3D animation projects."
+    },
+    "/users/{userId}/renderJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/RenderJob" },
+      "description": "User-isolated cloud render queue jobs referencing a valid project."
+    },
+    "/users/{userId}/favorites/{assetId}": {
+      "schema": { "$ref": "#/entities/FavoriteAsset" },
+      "description": "User-isolated favorite characters and 3D assets."
+    }
+  }
+}
