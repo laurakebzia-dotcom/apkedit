@@ -1,8 +1,6 @@
 package com.example.data
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.Keep
-import com.example.R
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -13,6 +11,30 @@ sealed interface UiState<out T> {
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
 }
+
+@Keep
+@IgnoreExtraProperties
+data class StudioProject(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val description: String = "",
+    val stageId: String = "stickman_valley",
+    val durationMs: Long = 10000L,
+    val fps: Long = 60L,
+    val resolution: String = "1080p",
+    val aspectRatio: String = "9:16",
+    val lightingPreset: String = "VOLUMETRIC_SUN",
+    val cameraPreset: String = "TRACK_RIGHT",
+    val actors: List<SceneActor> = emptyList(),
+    val captions: List<CaptionCue> = emptyList(),
+    val calloutLabel: String = "",
+    val engine: String = "THREEJS",
+    val code: String = "",
+    val ffmpegCrf: Long = 18L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties
@@ -74,40 +96,19 @@ data class SceneActor(
 
 @Keep
 @IgnoreExtraProperties
-data class StudioProject(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val title: String = "",
-    val description: String = "",
-    val stageId: String = "stickman_valley",
-    val durationMs: Long = 30000L,
-    val fps: Long = 60L,
-    val resolution: String = "1080p",
-    val aspectRatio: String = "9:16",
-    val lightingPreset: String = "VOLUMETRIC_SUN",
-    val cameraPreset: String = "TRACK_RIGHT",
-    val actors: List<SceneActor> = emptyList(),
-    val captions: List<CaptionCue> = emptyList(),
-    val calloutLabel: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
 data class RenderJob(
     @DocumentId val id: String = "",
     val userId: String = "",
     val projectId: String = "",
     val projectTitle: String = "",
-    val stageId: String = "rail_bridge",
+    val stageId: String = "stickman_valley",
     val resolution: String = "1080p",
     val fps: Long = 60L,
-    val codec: String = "H.265",
-    val durationMs: Long = 60000L,
+    val codec: String = "H.264",
+    val durationMs: Long = 10000L,
     val status: String = "QUEUED",
     val progress: Long = 0L,
-    val estimatedSeconds: Long = 45L,
+    val estimatedSeconds: Long = 30L,
     val outputSizeMb: Long = 0L,
     val cloudNodeRegion: String = "asia-southeast1",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -132,115 +133,60 @@ data class FavoriteAsset(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
-const val MAX_DURATION_MS: Long = 90_000L // 1.5 minutes max
-const val MAX_ACTORS_PER_SCENE: Int = 24
-const val MAX_CAPTIONS_PER_SCENE: Int = 30
+const val MAX_DURATION_MS: Long = 90_000L
+const val MAX_CODE_CHARS: Int = 16_000
 
-enum class StagePreset(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val defaultLighting: String,
-    val defaultCamera: String,
-    @DrawableRes val previewRes: Int?
-) {
-    STICKMAN_VALLEY(
-        id = "stickman_valley",
-        title = "Stickman Valley",
-        subtitle = "2.5D alpine rail • Trestle, tunnel & river",
-        defaultLighting = "VOLUMETRIC_SUN",
-        defaultCamera = "TRACK_RIGHT",
-        previewRes = null
-    ),
-    RAIL_BRIDGE(
-        id = "rail_bridge",
-        title = "Viaduct Bridge",
-        subtitle = "Misty ravine steel truss • Documentary",
-        defaultLighting = "BLUE_HOUR",
-        defaultCamera = "DOLLY_IN",
-        previewRes = R.drawable.img_stage_rail_bridge_1798639002266
-    ),
-    ORBITAL_DOCK(
-        id = "orbital_dock",
-        title = "Orbital Dock",
-        subtitle = "Cutaway bay • Zero-G lighting",
-        defaultLighting = "VOLUMETRIC_SUN",
-        defaultCamera = "ORBIT_SLOW",
-        previewRes = R.drawable.img_stage_orbital_dock_1798639002365
-    ),
-    SUBMARINE_BAY(
-        id = "submarine_bay",
-        title = "Deep-Sea Bay",
-        subtitle = "Titanium hangar • Caustic light",
-        defaultLighting = "NOIR_CYAN",
-        defaultCamera = "CRANE_UP",
-        previewRes = R.drawable.img_stage_submarine_bay_1798639002527
-    ),
-    CYBER_GRID(
-        id = "cyber_grid",
-        title = "Blueprint Grid",
-        subtitle = "CAD isometric floor • Technical",
-        defaultLighting = "STUDIO_WHITE",
-        defaultCamera = "ORBIT_SLOW",
-        previewRes = null
-    ),
-    DESERT_MONOLITH(
-        id = "desert_monolith",
-        title = "Alert Hangar",
-        subtitle = "High-contrast amber test chamber",
-        defaultLighting = "AMBER_ALERT",
-        defaultCamera = "TRACK_RIGHT",
-        previewRes = null
-    );
+enum class EngineMode(val id: String, val label: String, val badge: String) {
+    THREEJS("THREEJS", "Three.js 3D", "3D"),
+    REMOTION("REMOTION", "Remotion", "FX"),
+    HYPFRAME("HYPFRAME", "Hypframe", "KF"),
+    FFMPEG("FFMPEG", "FFmpeg", "MP4");
 
     companion object {
-        fun fromId(id: String): StagePreset =
-            entries.firstOrNull { it.id == id } ?: STICKMAN_VALLEY
+        fun fromId(id: String): EngineMode =
+            entries.firstOrNull { it.id == id } ?: THREEJS
     }
 }
 
-enum class LightingPreset(val id: String, val label: String) {
-    BLUE_HOUR("BLUE_HOUR", "Blue Hour"),
-    VOLUMETRIC_SUN("VOLUMETRIC_SUN", "Sun Shaft"),
-    AMBER_ALERT("AMBER_ALERT", "Amber Alert"),
-    NOIR_CYAN("NOIR_CYAN", "Noir Cyan"),
-    STUDIO_WHITE("STUDIO_WHITE", "CAD Neutral");
-
-    companion object {
-        fun fromId(id: String): LightingPreset =
-            entries.firstOrNull { it.id == id } ?: BLUE_HOUR
-    }
-}
-
-enum class CameraPreset(val id: String, val label: String) {
-    STATIC("STATIC", "Locked"),
-    ORBIT_SLOW("ORBIT_SLOW", "Slow Orbit"),
-    DOLLY_IN("DOLLY_IN", "Dolly In"),
-    CRANE_UP("CRANE_UP", "Crane Up"),
-    TRACK_RIGHT("TRACK_RIGHT", "Pan Track");
-
-    companion object {
-        fun fromId(id: String): CameraPreset =
-            entries.firstOrNull { it.id == id } ?: ORBIT_SLOW
-    }
-}
-
-val ANIM_CLIPS = listOf(
-    "IDLE", "WALK", "RUN", "DRIVE", "WRENCH", "WAVE",
-    "LAUGH", "JUMP", "INSPECT", "HOVER", "ROTATE", "PULSE",
-    "SPARKS", "SPLASH", "EXPLODE"
-)
-val CHARACTER_EXPRESSIONS = listOf("NEUTRAL", "SMUG", "LAUGH", "ANGRY", "SHOCKED", "HAPPY")
-val STICKMAN_ROLE_STYLES = listOf(
-    "AUTO", "OUTLAW", "SHERIFF", "POLICE", "CONDUCTOR",
-    "ENGINEER", "ASTRONAUT", "DIVER", "ROBOT",
-    "GETAWAY_CAR", "SHERIFF_CAR", "TRAIN",
-    "SPARKS", "SPLASH", "EXPLOSION", "GAUGE_CALLOUT"
-)
 val RESOLUTION_OPTIONS = listOf("720p", "1080p", "4K")
 val FPS_OPTIONS = listOf(24L, 30L, 60L)
 val CODEC_OPTIONS = listOf("H.264", "H.265", "ProRes")
 val ASPECT_OPTIONS = listOf("9:16", "16:9", "1:1")
+
+fun outputDimensions(aspectRatio: String, resolution: String): Pair<Int, Int> {
+    val base = when (resolution) {
+        "4K" -> 1440
+        "1080p" -> 1080
+        else -> 720
+    }
+    return when (aspectRatio) {
+        "9:16" -> base to (base * 16 / 9)
+        "1:1" -> base to base
+        else -> (base * 16 / 9) to base
+    }
+}
+
+fun buildFfmpegCommand(
+    title: String,
+    fps: Long,
+    aspectRatio: String,
+    resolution: String,
+    codec: String,
+    crf: Long = 18L,
+    durationMs: Long = 10000L
+): String {
+    val (w, h) = outputDimensions(aspectRatio, resolution)
+    val safeName = title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(24).ifEmpty { "render" }
+    val vCodec = when (codec) {
+        "H.265" -> "libx265"
+        "ProRes" -> "prores_ks -profile:v 3"
+        else -> "libx264"
+    }
+    val secs = (durationMs / 1000.0)
+    return "ffmpeg -y -framerate $fps -i frame_%05d.png -t ${String.format("%.1f", secs)} " +
+        "-vf \"scale=${w}:${h}:flags=lanczos\" -c:v $vCodec -crf $crf -pix_fmt yuv420p " +
+        "-movflags +faststart ${safeName}_${fps}fps.mp4"
+}
 
 fun formatTimecode(ms: Long): String {
     val clamped = ms.coerceIn(0L, MAX_DURATION_MS)

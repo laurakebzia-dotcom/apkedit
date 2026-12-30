@@ -54,7 +54,6 @@ import com.example.data.CODEC_OPTIONS
 import com.example.data.FPS_OPTIONS
 import com.example.data.RESOLUTION_OPTIONS
 import com.example.data.RenderJob
-import com.example.data.StagePreset
 import com.example.data.StudioProject
 import com.example.data.UiState
 import com.example.data.formatTimecode
@@ -404,8 +403,17 @@ private fun RenderJobCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val stageLabel = when (job.stageId) {
+                        "code_canvas" -> "Code Studio"
+                        "stickman_valley" -> "Stickman Valley"
+                        "rail_bridge" -> "Rail Bridge"
+                        "orbital_dock" -> "Orbital Dock"
+                        "submarine_bay" -> "Submarine Bay"
+                        "cyber_grid" -> "Cyber Grid"
+                        else -> "Canvas"
+                    }
                     Text(
-                        text = "${StagePreset.fromId(job.stageId).title} • ${job.resolution} ${job.fps}FPS • ${job.codec}",
+                        text = "$stageLabel • ${job.resolution} ${job.fps}FPS • ${job.codec}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

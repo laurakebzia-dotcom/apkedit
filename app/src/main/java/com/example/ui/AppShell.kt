@@ -22,14 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FolderCopy
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MovieCreation
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FolderCopy
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -68,13 +65,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOut
-import com.example.data.StagePreset
+import com.example.data.EngineMode
 import com.example.data.StudioRepository
 import com.example.data.UiState
-import com.example.ui.screens.AssetVaultScreen
 import com.example.ui.screens.CloudRenderScreen
+import com.example.ui.screens.CodeStudioScreen
 import com.example.ui.screens.ProjectsScreen
-import com.example.ui.screens.StageEditorScreen
 import com.example.viewmodel.StudioTab
 import com.example.viewmodel.StudioViewModel
 
@@ -102,15 +98,15 @@ fun StudioAppShell(
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     val renderJobsState by viewModel.renderJobsState.collectAsStateWithLifecycle()
-    val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
-    val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
-    val selectedActorId by viewModel.selectedActorId.collectAsStateWithLifecycle()
+    val draftProject by viewModel.draftProject.collectAsStateWithLifecycle()
+    val selectedCodec by viewModel.selectedCodec.collectAsStateWithLifecycle()
+    val runRevision by viewModel.runRevision.collectAsStateWithLifecycle()
     val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-    val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
     val isExportingVideo by viewModel.isExportingVideo.collectAsStateWithLifecycle()
     val videoExportProgress by viewModel.videoExportProgress.collectAsStateWithLifecycle()
     val videoExportStatus by viewModel.videoExportStatus.collectAsStateWithLifecycle()
+    val isExportingPng by viewModel.isExportingPng.collectAsStateWithLifecycle()
     val playheadMs by viewModel.playheadMs.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val loopEnabled by viewModel.loopEnabled.collectAsStateWithLifecycle()
@@ -126,9 +122,8 @@ fun StudioAppShell(
         }
     }
 
-    // Back press from secondary tabs returns to Projects hub
-    BackHandler(enabled = activeTab != StudioTab.PROJECTS) {
-        viewModel.selectTab(StudioTab.PROJECTS)
+    BackHandler(enabled = activeTab != StudioTab.STUDIO) {
+        viewModel.selectTab(StudioTab.STUDIO)
     }
 
     val activeRenderCount = remember(renderJobsState) {
@@ -140,9 +135,8 @@ fun StudioAppShell(
 
     val navItems = remember {
         listOf(
-            NavItem(StudioTab.PROJECTS, Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
-            NavItem(StudioTab.STAGE, Icons.Filled.ViewInAr, Icons.Outlined.ViewInAr),
-            NavItem(StudioTab.VAULT, Icons.Filled.GridView, Icons.Outlined.GridView),
+            NavItem(StudioTab.STUDIO, Icons.Filled.Code, Icons.Outlined.Code),
+            NavItem(StudioTab.LIBRARY, Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
             NavItem(StudioTab.RENDER, Icons.Filled.CloudQueue, Icons.Outlined.CloudQueue)
         )
     }
@@ -236,91 +230,59 @@ fun StudioAppShell(
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     when (activeTab) {
-                        StudioTab.PROJECTS -> ProjectsScreen(
-                            projectsState = projectsState,
-                            activeRenderCount = activeRenderCount,
-                            onOpenProject = viewModel::openProjectInStage,
-                            onCreateProject = { title, desc, stage, duration ->
-                                viewModel.createProject(title, desc, stage, duration, openImmediately = true)
-                            },
-                            onDeleteProject = viewModel::deleteProject,
-                            onOpenVault = { viewModel.selectTab(StudioTab.VAULT) },
-                            onOpenRender = { viewModel.selectTab(StudioTab.RENDER) }
-                        )
-
-                        StudioTab.STAGE -> StageEditorScreen(
-                            project = editorProject,
-                            selectedActorId = selectedActorId,
+                        StudioTab.STUDIO -> CodeStudioScreen(
+                            project = draftProject,
+                            selectedCodec = selectedCodec,
+                            runRevision = runRevision,
                             playheadMs = playheadMs,
                             isPlaying = isPlaying,
                             loopEnabled = loopEnabled,
                             hasUnsavedChanges = hasUnsavedChanges,
                             isSaving = isSaving,
-                            isExporting = isExporting,
                             isExportingVideo = isExportingVideo,
                             videoExportProgress = videoExportProgress,
                             videoExportStatus = videoExportStatus,
-                            onCreateStarterProject = {
-                                viewModel.createProject(
-                                    "Getaway Car On Train Tracks",
-                                    "2.5D stickman story with outlaw, sheriff, sparks & Midnight Express.",
-                                    StagePreset.STICKMAN_VALLEY,
-                                    30000L
-                                )
-                            },
-                            onSelectActor = viewModel::selectActor,
-                            onMoveActor = viewModel::moveActor,
-                            onDropQuickItem = { item -> viewModel.addVaultItemToStage(item, switchToStage = false) },
-                            onUpdateActor = viewModel::updateSelectedActor,
-                            onDuplicateActor = viewModel::duplicateSelectedActor,
-                            onDeleteActor = viewModel::deleteSelectedActor,
-                            onUpdateMeta = { stageId, dur, fps, light, cam, aspect ->
-                                viewModel.updateProjectMeta(
-                                    stageId = stageId,
-                                    durationMs = dur,
-                                    fps = fps,
-                                    lightingPreset = light,
-                                    cameraPreset = cam,
-                                    aspectRatio = aspect
-                                )
-                            },
-                            onUpdateCallout = viewModel::updateCalloutLabel,
-                            onAddCaption = viewModel::addCaptionCue,
-                            onUpdateCaption = viewModel::updateCaptionCue,
-                            onDeleteCaption = viewModel::deleteCaptionCue,
+                            isExportingPng = isExportingPng,
+                            onSelectEngine = viewModel::selectEngine,
+                            onUpdateTitle = viewModel::updateTitle,
+                            onUpdateCode = viewModel::updateCode,
+                            onUpdateConfig = viewModel::updateConfig,
+                            onRunCode = viewModel::runCode,
+                            onClearCode = viewModel::clearCode,
+                            onSave = { viewModel.saveDraftProject() },
+                            onRenderOnline = { viewModel.renderOnline() },
                             onTogglePlayback = viewModel::togglePlayback,
                             onToggleLoop = viewModel::toggleLoop,
                             onSeek = viewModel::seekTo,
-                            onSave = { viewModel.saveActiveProject() },
-                            onExportFrame = viewModel::exportFrame,
-                            onExportVideo = viewModel::exportVideoMp4,
-                            onSendToCloudRender = { proj ->
-                                viewModel.queueCloudRender(proj, proj.resolution, proj.fps, "H.265")
-                            },
-                            onOpenVault = { viewModel.selectTab(StudioTab.VAULT) }
+                            onExportMp4 = viewModel::exportMp4,
+                            onExportPng = viewModel::exportPng,
+                            onShowToast = viewModel::showToast
                         )
 
-                        StudioTab.VAULT -> AssetVaultScreen(
-                            favoritesState = favoritesState,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onAddItemToStage = { item ->
-                                viewModel.addVaultItemToStage(item, switchToStage = true)
-                            }
+                        StudioTab.LIBRARY -> ProjectsScreen(
+                            projectsState = projectsState,
+                            activeRenderCount = activeRenderCount,
+                            onOpenProject = viewModel::openProject,
+                            onNewBlankStudio = { viewModel.startNewBlankVideo(switchToStudio = true) },
+                            onCreateProject = viewModel::createBlankProject,
+                            onDeleteProject = viewModel::deleteProject,
+                            onOpenRender = { viewModel.selectTab(StudioTab.RENDER) }
                         )
 
                         StudioTab.RENDER -> CloudRenderScreen(
                             projectsState = projectsState,
                             renderJobsState = renderJobsState,
-                            activeProject = editorProject,
+                            activeProject = draftProject.takeIf { it.id.isNotBlank() } ?: draftProject,
                             onQueueRender = viewModel::queueCloudRender,
                             onCancelJob = viewModel::cancelRenderJob,
                             onDeleteJob = viewModel::deleteRenderJob,
                             onCreateStarterProject = {
-                                viewModel.createProject(
-                                    "Orbital Dock Cutaway",
-                                    "Ready for HD cloud rendering.",
-                                    StagePreset.ORBITAL_DOCK,
-                                    60000L
+                                viewModel.createBlankProject(
+                                    title = "Untitled Video",
+                                    description = "",
+                                    engine = EngineMode.THREEJS,
+                                    aspectRatio = "9:16",
+                                    durationMs = 10_000L
                                 )
                             }
                         )
@@ -333,19 +295,19 @@ fun StudioAppShell(
     if (showSignOutDialog) {
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
-            title = { Text("Sign out of ZeroFrame?") },
-            text = { Text("Signed in as ${userEmail ?: "Google Creator"}. Unsaved stage edits should be synced before signing out.") },
+            title = { Text("Keluar dari ZeroFrame?") },
+            text = { Text("Masuk sebagai ${userEmail ?: "Google Creator"}. Simpan kode sebelum keluar agar tidak hilang.") },
             confirmButton = {
                 Button(onClick = {
                     showSignOutDialog = false
                     signOut(credentialManager, scope)
                 }) {
-                    Text("Sign Out")
+                    Text("Keluar")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutDialog = false }) {
-                    Text("Cancel")
+                    Text("Batal")
                 }
             }
         )
@@ -376,7 +338,7 @@ private fun StudioTopBar(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MovieCreation,
+                        imageVector = Icons.Filled.Code,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
@@ -395,7 +357,7 @@ private fun StudioTopBar(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = activeTab.label.uppercase() + (if (!userEmail.isNullOrBlank()) " • ${userEmail.substringBefore('@')}" else ""),
+                        text = "REMOTION • HYPFRAME • THREE.JS • FFMPEG",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )

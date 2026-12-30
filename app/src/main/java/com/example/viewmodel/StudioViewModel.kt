@@ -1,23 +1,17 @@
 package com.example.viewmodel
 
 import android.content.Context
+import android.webkit.WebView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.AssetCatalog
-import com.example.data.CaptionCue
-import com.example.data.FavoriteAsset
-import com.example.data.MAX_ACTORS_PER_SCENE
-import com.example.data.MAX_CAPTIONS_PER_SCENE
+import com.example.data.EngineMode
+import com.example.data.MAX_CODE_CHARS
 import com.example.data.MAX_DURATION_MS
 import com.example.data.RenderJob
-import com.example.data.SceneActor
-import com.example.data.StagePreset
 import com.example.data.StudioProject
 import com.example.data.StudioRepository
 import com.example.data.UiState
-import com.example.data.VaultItem
-import com.example.util.FrameExporter
-import com.example.util.StickmanVideoExporter
+import com.example.util.WebCanvasVideoExporter
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -31,12 +25,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 enum class StudioTab(val label: String) {
-    PROJECTS("Projects"),
-    STAGE("Stage"),
-    VAULT("Vault"),
+    STUDIO("Studio"),
+    LIBRARY("Library"),
     RENDER("Render")
 }
 
@@ -57,7 +49,7 @@ class StudioViewModel(
         .map<List<StudioProject>, UiState<List<StudioProject>>> { UiState.Success(it) }
         .catch { error ->
             val root = error.unwrapFirestoreOrRethrow()
-            emit(UiState.Error(root.message ?: "Failed to load studio projects"))
+            emit(UiState.Error(root.message ?: "Failed to load saved compositions"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
@@ -69,31 +61,23 @@ class StudioViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
-    val favoritesState: StateFlow<UiState<List<FavoriteAsset>>> = repository.observeFavorites()
-        .map<List<FavoriteAsset>, UiState<List<FavoriteAsset>>> { UiState.Success(it) }
-        .catch { error ->
-            val root = error.unwrapFirestoreOrRethrow()
-            emit(UiState.Error(root.message ?: "Failed to load saved assets"))
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-
-    private val _activeTab = MutableStateFlow(StudioTab.PROJECTS)
+    private val _activeTab = MutableStateFlow(StudioTab.STUDIO)
     val activeTab: StateFlow<StudioTab> = _activeTab.asStateFlow()
 
-    private val _editorProject = MutableStateFlow<StudioProject?>(null)
-    val editorProject: StateFlow<StudioProject?> = _editorProject.asStateFlow()
+    private val _draftProject = MutableStateFlow(createBlankDraft())
+    val draftProject: StateFlow<StudioProject> = _draftProject.asStateFlow()
 
-    private val _selectedActorId = MutableStateFlow<String?>(null)
-    val selectedActorId: StateFlow<String?> = _selectedActorId.asStateFlow()
+    private val _selectedCodec = MutableStateFlow("H.264")
+    val selectedCodec: StateFlow<String> = _selectedCodec.asStateFlow()
+
+    private val _runRevision = MutableStateFlow(1)
+    val runRevision: StateFlow<Int> = _runRevision.asStateFlow()
 
     private val _hasUnsavedChanges = MutableStateFlow(false)
     val hasUnsavedChanges: StateFlow<Boolean> = _hasUnsavedChanges.asStateFlow()
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
-
-    private val _isExporting = MutableStateFlow(false)
-    val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
 
     private val _isExportingVideo = MutableStateFlow(false)
     val isExportingVideo: StateFlow<Boolean> = _isExportingVideo.asStateFlow()
@@ -103,6 +87,9 @@ class StudioViewModel(
 
     private val _videoExportStatus = MutableStateFlow("")
     val videoExportStatus: StateFlow<String> = _videoExportStatus.asStateFlow()
+
+    private val _isExportingPng = MutableStateFlow(false)
+    val isExportingPng: StateFlow<Boolean> = _isExportingPng.asStateFlow()
 
     private val _playheadMs = MutableStateFlow(0L)
     val playheadMs: StateFlow<Long> = _playheadMs.asStateFlow()
@@ -119,9 +106,33 @@ class StudioViewModel(
     private var playbackJob: Job? = null
     private val workerJobs = mutableMapOf<String, Job>()
 
+    private fun createBlankDraft(
+        title: String = "Untitled Video",
+        description: String = "",
+        engine: EngineMode = EngineMode.THREEJS,
+        aspectRatio: String = "9:16",
+        durationMs: Long = 10_000L,
+        fps: Long = 60L
+    ): StudioProject = StudioProject(
+        id = "",
+        userId = userId,
+        title = title,
+        description = description,
+        stageId = "code_canvas",
+        durationMs = durationMs.coerceIn(2_000L, MAX_DURATION_MS),
+        fps = fps,
+        resolution = "1080p",
+        aspectRatio = aspectRatio,
+        lightingPreset = "VOLUMETRIC_SUN",
+        cameraPreset = "STATIC",
+        engine = engine.id,
+        code = "",
+        ffmpegCrf = 18L
+    )
+
     fun selectTab(tab: StudioTab) {
-        if (tab != StudioTab.STAGE && _isPlaying.value) {
-            togglePlayback()
+        if (tab != StudioTab.STUDIO && _isPlaying.value) {
+            stopPlayback()
         }
         _activeTab.value = tab
     }
@@ -130,386 +141,178 @@ class StudioViewModel(
         _toastMessage.value = null
     }
 
-    fun showToast(msg: String) {
-        _toastMessage.value = msg
+    fun showToast(message: String) {
+        _toastMessage.value = message
     }
 
-    fun openProjectInStage(project: StudioProject) {
-        _editorProject.value = project
-        _selectedActorId.value = project.actors.firstOrNull()?.instanceId
+    fun selectEngine(engine: EngineMode) {
+        _draftProject.update { it.copy(engine = engine.id) }
+        _hasUnsavedChanges.value = true
+    }
+
+    fun startNewBlankVideo(switchToStudio: Boolean = true) {
+        _draftProject.value = createBlankDraft()
         _playheadMs.value = 0L
-        _isPlaying.value = false
+        stopPlayback()
         _hasUnsavedChanges.value = false
-        _activeTab.value = StudioTab.STAGE
+        _runRevision.update { it + 1 }
+        if (switchToStudio) _activeTab.value = StudioTab.STUDIO
     }
 
-    fun createProject(
+    fun clearCode() {
+        _draftProject.update { it.copy(code = "") }
+        _playheadMs.value = 0L
+        stopPlayback()
+        _hasUnsavedChanges.value = true
+        _runRevision.update { it + 1 }
+        _toastMessage.value = "Editor kode dikosongkan"
+    }
+
+    fun updateTitle(title: String) {
+        _draftProject.update { it.copy(title = title.take(80)) }
+        _hasUnsavedChanges.value = true
+    }
+
+    fun updateCode(code: String) {
+        _draftProject.update { it.copy(code = code.take(MAX_CODE_CHARS)) }
+        _hasUnsavedChanges.value = true
+    }
+
+    fun updateConfig(
+        fps: Long? = null,
+        resolution: String? = null,
+        aspectRatio: String? = null,
+        durationMs: Long? = null,
+        ffmpegCrf: Long? = null,
+        codec: String? = null
+    ) {
+        if (codec != null) _selectedCodec.value = codec
+        _draftProject.update { cur ->
+            val safeDur = (durationMs ?: cur.durationMs).coerceIn(2_000L, MAX_DURATION_MS)
+            if (_playheadMs.value > safeDur) _playheadMs.value = 0L
+            cur.copy(
+                fps = fps ?: cur.fps,
+                resolution = resolution ?: cur.resolution,
+                aspectRatio = aspectRatio ?: cur.aspectRatio,
+                durationMs = safeDur,
+                ffmpegCrf = (ffmpegCrf ?: cur.ffmpegCrf).coerceIn(10L, 38L)
+            )
+        }
+        _hasUnsavedChanges.value = true
+    }
+
+    fun runCode() {
+        if (_draftProject.value.code.isBlank()) {
+            _toastMessage.value = "Tulis kode animasi terlebih dahulu"
+            return
+        }
+        _playheadMs.value = 0L
+        _runRevision.update { it + 1 }
+        startPlaybackClock()
+        _toastMessage.value = "Menjalankan live preview"
+    }
+
+    fun openProject(project: StudioProject) {
+        _draftProject.value = project
+        _playheadMs.value = 0L
+        _hasUnsavedChanges.value = false
+        _runRevision.update { it + 1 }
+        _activeTab.value = StudioTab.STUDIO
+        if (project.code.isNotBlank()) {
+            startPlaybackClock()
+        } else {
+            stopPlayback()
+        }
+    }
+
+    fun createBlankProject(
         title: String,
         description: String,
-        stagePreset: StagePreset,
-        durationMs: Long = 60000L,
-        openImmediately: Boolean = true
+        engine: EngineMode,
+        aspectRatio: String,
+        durationMs: Long
     ) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.createProject(title, description, stagePreset, durationMs)
+            val result = repository.createCodeProject(
+                title = title.ifBlank { "Untitled Video" },
+                description = description,
+                engine = engine,
+                code = "",
+                durationMs = durationMs,
+                fps = 60L,
+                resolution = "1080p",
+                aspectRatio = aspectRatio,
+                ffmpegCrf = 18L
+            )
             _isSaving.value = false
             result.onSuccess { created ->
-                _toastMessage.value = "Created \"${created.title}\""
-                if (openImmediately) {
-                    openProjectInStage(created)
-                }
+                openProject(created)
+                _toastMessage.value = "Dibuat \"${created.title}\" — siap tulis kode"
             }.onFailure { e ->
-                _toastMessage.value = e.localizedMessage ?: "Could not create project"
+                _toastMessage.value = e.localizedMessage ?: "Gagal membuat video baru"
+            }
+        }
+    }
+
+    fun saveDraftProject(onSaved: ((StudioProject) -> Unit)? = null) {
+        val snapshot = _draftProject.value
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.saveProject(snapshot)
+            _isSaving.value = false
+            res.onSuccess { saved ->
+                _draftProject.value = saved
+                _hasUnsavedChanges.value = false
+                _toastMessage.value = "Tersimpan ke cloud"
+                onSaved?.invoke(saved)
+            }.onFailure { e ->
+                _toastMessage.value = e.localizedMessage ?: "Gagal menyimpan kode"
             }
         }
     }
 
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
-            val result = repository.deleteProject(projectId)
-            result.onSuccess {
-                if (_editorProject.value?.id == projectId) {
-                    _editorProject.value = null
-                    _selectedActorId.value = null
-                    _hasUnsavedChanges.value = false
+            repository.deleteProject(projectId)
+                .onSuccess {
+                    if (_draftProject.value.id == projectId) {
+                        _draftProject.update { it.copy(id = "") }
+                        _hasUnsavedChanges.value = true
+                    }
+                    _toastMessage.value = "Komposisi dihapus"
                 }
-                _toastMessage.value = "Project deleted"
-            }.onFailure { e ->
-                _toastMessage.value = e.localizedMessage ?: "Delete failed"
-            }
+                .onFailure { e ->
+                    _toastMessage.value = e.localizedMessage ?: "Gagal menghapus"
+                }
         }
     }
 
-    fun saveActiveProject(onSaved: (() -> Unit)? = null) {
-        val current = _editorProject.value ?: return
+    fun renderOnline(codecOverride: String? = null) {
+        if (_draftProject.value.code.isBlank()) {
+            _toastMessage.value = "Tulis kode animasi sebelum Render Online"
+            return
+        }
+        val codec = codecOverride ?: _selectedCodec.value
+        val snapshot = _draftProject.value
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.saveProject(current)
+            val saveRes = repository.saveProject(snapshot)
             _isSaving.value = false
-            result.onSuccess {
-                _hasUnsavedChanges.value = false
-                _toastMessage.value = "Synced to cloud"
-                onSaved?.invoke()
+            val saved = saveRes.getOrElse { e ->
+                _toastMessage.value = e.localizedMessage ?: "Gagal sinkron kode ke cloud"
+                return@launch
+            }
+            _draftProject.value = saved
+            _hasUnsavedChanges.value = false
+
+            val queueRes = repository.enqueueRenderJob(saved, saved.resolution, saved.fps, codec)
+            queueRes.onSuccess { jobId ->
+                _toastMessage.value = "Antre render online (${saved.resolution} ${saved.fps}FPS $codec)"
+                _activeTab.value = StudioTab.RENDER
+                startPreviewCloudWorker(jobId, saved.durationMs, saved.resolution, saved.fps)
             }.onFailure { e ->
-                _toastMessage.value = e.localizedMessage ?: "Failed to save scene"
-            }
-        }
-    }
-
-    fun updateProjectMeta(
-        title: String? = null,
-        stageId: String? = null,
-        durationMs: Long? = null,
-        fps: Long? = null,
-        resolution: String? = null,
-        aspectRatio: String? = null,
-        lightingPreset: String? = null,
-        cameraPreset: String? = null
-    ) {
-        _editorProject.update { current ->
-            current ?: return@update null
-            val safeDuration = (durationMs ?: current.durationMs).coerceIn(5000L, MAX_DURATION_MS)
-            if (_playheadMs.value > safeDuration) {
-                _playheadMs.value = safeDuration
-            }
-            _hasUnsavedChanges.value = true
-            current.copy(
-                title = title ?: current.title,
-                stageId = stageId ?: current.stageId,
-                durationMs = safeDuration,
-                fps = fps ?: current.fps,
-                resolution = resolution ?: current.resolution,
-                aspectRatio = aspectRatio ?: current.aspectRatio,
-                lightingPreset = lightingPreset ?: current.lightingPreset,
-                cameraPreset = cameraPreset ?: current.cameraPreset
-            )
-        }
-    }
-
-    fun selectActor(instanceId: String?) {
-        _selectedActorId.value = instanceId
-    }
-
-    fun addVaultItemToStage(
-        item: VaultItem,
-        dropX: Double = 0.5,
-        dropY: Double = 0.54,
-        switchToStage: Boolean = false
-    ) {
-        val current = _editorProject.value
-        if (current == null) {
-            // Auto-create a fresh starter project and place the asset inside it
-            viewModelScope.launch {
-                val res = repository.createProject(
-                    title = "${item.name.take(24)} Scene",
-                    description = "Started from Asset Vault",
-                    stagePreset = StagePreset.RAIL_BRIDGE,
-                    durationMs = 60000L,
-                    seedStarterActors = false
-                )
-                res.onSuccess { created ->
-                    _editorProject.value = created
-                    placeActorOnActiveProject(item, dropX, dropY)
-                    if (switchToStage) _activeTab.value = StudioTab.STAGE
-                }.onFailure { e ->
-                    _toastMessage.value = e.localizedMessage ?: "Create a project first"
-                }
-            }
-            return
-        }
-        placeActorOnActiveProject(item, dropX, dropY)
-        if (switchToStage) {
-            _activeTab.value = StudioTab.STAGE
-        }
-    }
-
-    private fun placeActorOnActiveProject(item: VaultItem, dropX: Double, dropY: Double) {
-        val current = _editorProject.value ?: return
-        if (current.actors.size >= MAX_ACTORS_PER_SCENE) {
-            _toastMessage.value = "Scene limit reached ($MAX_ACTORS_PER_SCENE actors max)"
-            return
-        }
-        val instanceId = "inst_${UUID.randomUUID().toString().take(8)}"
-        val start = _playheadMs.value.coerceIn(0L, (current.durationMs - 2000L).coerceAtLeast(0L))
-        val end = (start + 20000L).coerceAtMost(current.durationMs)
-        val jitterX = if (dropX == 0.5) ((current.actors.size % 5) - 2) * 0.11 else 0.0
-        val newActor = SceneActor(
-            instanceId = instanceId,
-            assetId = item.id,
-            name = item.name,
-            category = item.category,
-            kind = item.kind,
-            colorHex = item.colorHex,
-            x = (dropX + jitterX).coerceIn(0.10, 0.90),
-            y = dropY.coerceIn(0.20, 0.85),
-            z = ((current.actors.size % 3) - 1) * 0.15,
-            scale = if (item.kind == "ASSET") 1.15 else 1.0,
-            rotationDeg = 0.0,
-            startMs = start,
-            endMs = end.coerceAtLeast(start + 1000L),
-            animClip = item.defaultClip,
-            trackIndex = (current.actors.size % 6).toLong(),
-            expression = when (item.roleStyle) {
-                "OUTLAW" -> "SMUG"
-                "SHERIFF" -> "LAUGH"
-                "POLICE", "CONDUCTOR" -> "HAPPY"
-                else -> "NEUTRAL"
-            },
-            roleStyle = item.roleStyle
-        )
-        _editorProject.value = current.copy(actors = current.actors + newActor)
-        _selectedActorId.value = instanceId
-        _hasUnsavedChanges.value = true
-        _toastMessage.value = "Dropped ${item.name} onto stage"
-    }
-
-    fun moveActor(instanceId: String, newX: Double, newY: Double) {
-        _editorProject.update { current ->
-            current ?: return@update null
-            val updated = current.actors.map { actor ->
-                if (actor.instanceId == instanceId) {
-                    actor.copy(
-                        x = newX.coerceIn(0.06, 0.94),
-                        y = newY.coerceIn(0.16, 0.88)
-                    )
-                } else actor
-            }
-            _hasUnsavedChanges.value = true
-            current.copy(actors = updated)
-        }
-    }
-
-    fun updateSelectedActor(transform: (SceneActor) -> SceneActor) {
-        val targetId = _selectedActorId.value ?: return
-        _editorProject.update { current ->
-            current ?: return@update null
-            val maxDur = current.durationMs
-            val updated = current.actors.map { actor ->
-                if (actor.instanceId == targetId) {
-                    val next = transform(actor)
-                    val safeStart = next.startMs.coerceIn(0L, (maxDur - 500L).coerceAtLeast(0L))
-                    val safeEnd = next.endMs.coerceIn(safeStart + 500L, maxDur)
-                    next.copy(
-                        scale = next.scale.coerceIn(0.45, 2.2),
-                        rotationDeg = next.rotationDeg.coerceIn(-180.0, 180.0),
-                        startMs = safeStart,
-                        endMs = safeEnd
-                    )
-                } else actor
-            }
-            _hasUnsavedChanges.value = true
-            current.copy(actors = updated)
-        }
-    }
-
-    fun duplicateSelectedActor() {
-        val targetId = _selectedActorId.value ?: return
-        val current = _editorProject.value ?: return
-        if (current.actors.size >= MAX_ACTORS_PER_SCENE) {
-            _toastMessage.value = "Scene limit reached ($MAX_ACTORS_PER_SCENE actors max)"
-            return
-        }
-        val source = current.actors.firstOrNull { it.instanceId == targetId } ?: return
-        val copyId = "inst_${UUID.randomUUID().toString().take(8)}"
-        val clone = source.copy(
-            instanceId = copyId,
-            x = (source.x + 0.08).coerceAtMost(0.90),
-            y = (source.y + 0.04).coerceAtMost(0.86),
-            trackIndex = (source.trackIndex + 1L) % 6L
-        )
-        _editorProject.value = current.copy(actors = current.actors + clone)
-        _selectedActorId.value = copyId
-        _hasUnsavedChanges.value = true
-    }
-
-    fun deleteSelectedActor() {
-        val targetId = _selectedActorId.value ?: return
-        _editorProject.update { current ->
-            current ?: return@update null
-            val remaining = current.actors.filterNot { it.instanceId == targetId }
-            _selectedActorId.value = remaining.firstOrNull()?.instanceId
-            _hasUnsavedChanges.value = true
-            current.copy(actors = remaining)
-        }
-    }
-
-    fun seekTo(ms: Long) {
-        val max = _editorProject.value?.durationMs ?: MAX_DURATION_MS
-        _playheadMs.value = ms.coerceIn(0L, max)
-    }
-
-    fun toggleLoop() {
-        _loopEnabled.update { !it }
-    }
-
-    fun togglePlayback() {
-        if (_isPlaying.value) {
-            playbackJob?.cancel()
-            playbackJob = null
-            _isPlaying.value = false
-            return
-        }
-        val maxDur = _editorProject.value?.durationMs ?: MAX_DURATION_MS
-        if (_playheadMs.value >= maxDur) {
-            _playheadMs.value = 0L
-        }
-        _isPlaying.value = true
-        playbackJob = viewModelScope.launch {
-            while (_isPlaying.value) {
-                delay(33L) // ~30Hz smooth UI clock
-                val next = _playheadMs.value + 33L
-                val dur = _editorProject.value?.durationMs ?: MAX_DURATION_MS
-                if (next >= dur) {
-                    if (_loopEnabled.value) {
-                        _playheadMs.value = 0L
-                    } else {
-                        _playheadMs.value = dur
-                        _isPlaying.value = false
-                    }
-                } else {
-                    _playheadMs.value = next
-                }
-            }
-        }
-    }
-
-    fun exportFrame(context: Context) {
-        val project = _editorProject.value ?: run {
-            _toastMessage.value = "Open a project on Stage to export an HD frame"
-            return
-        }
-        viewModelScope.launch {
-            _isExporting.value = true
-            val result = FrameExporter.exportAndShareFrame(context, project, _playheadMs.value)
-            _isExporting.value = false
-            result.onSuccess { fileName ->
-                _toastMessage.value = "Exported HD frame: $fileName"
-            }.onFailure { e ->
-                _toastMessage.value = e.localizedMessage ?: "Export failed"
-            }
-        }
-    }
-
-    fun exportVideoMp4(context: Context) {
-        val project = _editorProject.value ?: run {
-            _toastMessage.value = "Open a project on Stage to export MP4 video"
-            return
-        }
-        if (_isExportingVideo.value) return
-        if (_isPlaying.value) togglePlayback()
-        viewModelScope.launch {
-            _isExportingVideo.value = true
-            _videoExportProgress.value = 0.02f
-            _videoExportStatus.value = "Preparing ${project.fps}FPS ${project.aspectRatio} encoder..."
-            val result = StickmanVideoExporter.exportAndShareMp4(
-                context = context,
-                project = project,
-                maxDurationMs = project.durationMs.coerceAtMost(20_000L),
-                onProgress = { pct, status ->
-                    _videoExportProgress.value = pct
-                    _videoExportStatus.value = status
-                }
-            )
-            _isExportingVideo.value = false
-            result.onSuccess { out ->
-                _toastMessage.value = "MP4 ready: ${out.fileName} (${out.frameCount} frames, ${out.sizeKb} KB)"
-            }.onFailure { e ->
-                _toastMessage.value = "Video export failed: ${e.localizedMessage ?: "Codec error"}"
-            }
-        }
-    }
-
-    fun updateCalloutLabel(label: String) {
-        _editorProject.update { current ->
-            current ?: return@update null
-            _hasUnsavedChanges.value = true
-            current.copy(calloutLabel = label.take(48))
-        }
-    }
-
-    fun addCaptionCue(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-        _editorProject.update { current ->
-            current ?: return@update null
-            if (current.captions.size >= MAX_CAPTIONS_PER_SCENE) return@update current
-            val start = _playheadMs.value.coerceIn(0L, (current.durationMs - 1000L).coerceAtLeast(0L))
-            val end = (start + 4000L).coerceAtMost(current.durationMs)
-            val cue = CaptionCue(
-                id = "cap_${UUID.randomUUID().toString().take(8)}",
-                text = clean.take(120),
-                startMs = start,
-                endMs = end
-            )
-            _hasUnsavedChanges.value = true
-            current.copy(captions = (current.captions + cue).sortedBy { it.startMs })
-        }
-    }
-
-    fun updateCaptionCue(id: String, text: String) {
-        _editorProject.update { current ->
-            current ?: return@update null
-            _hasUnsavedChanges.value = true
-            current.copy(captions = current.captions.map {
-                if (it.id == id) it.copy(text = text.take(120)) else it
-            })
-        }
-    }
-
-    fun deleteCaptionCue(id: String) {
-        _editorProject.update { current ->
-            current ?: return@update null
-            _hasUnsavedChanges.value = true
-            current.copy(captions = current.captions.filterNot { it.id == id })
-        }
-    }
-
-    fun toggleFavorite(item: VaultItem, currentlyFavorite: Boolean) {
-        viewModelScope.launch {
-            val result = repository.toggleFavorite(item, currentlyFavorite)
-            result.onFailure { e ->
-                _toastMessage.value = e.localizedMessage ?: "Could not update saved asset"
+                _toastMessage.value = e.localizedMessage ?: "Gagal mengirim ke antrean render"
             }
         }
     }
@@ -520,27 +323,31 @@ class StudioViewModel(
         fps: Long,
         codec: String
     ) {
+        if (project.code.isBlank()) {
+            _toastMessage.value = "Kode video masih kosong"
+            return
+        }
         viewModelScope.launch {
-            // Ensure latest scene edits are saved first if this is the active project
-            if (_editorProject.value?.id == project.id && _hasUnsavedChanges.value) {
-                repository.saveProject(_editorProject.value!!)
-                _hasUnsavedChanges.value = false
+            val saved = if (project.id.isBlank()) {
+                repository.saveProject(project).getOrElse { e ->
+                    _toastMessage.value = e.localizedMessage ?: "Gagal menyimpan"
+                    return@launch
+                }
+            } else {
+                project
             }
-            val result = repository.enqueueRenderJob(project, resolution, fps, codec)
-            result.onSuccess { jobId ->
-                _toastMessage.value = "Queued ${project.title} ($resolution ${fps}fps $codec)"
-                _activeTab.value = StudioTab.RENDER
-                startPreviewCloudWorker(jobId, project.durationMs, resolution, fps)
-            }.onFailure { e ->
-                _toastMessage.value = e.localizedMessage ?: "Failed to queue render job"
-            }
+            repository.enqueueRenderJob(saved, resolution, fps, codec)
+                .onSuccess { jobId ->
+                    _toastMessage.value = "Queued ${saved.title} ($resolution ${fps}fps $codec)"
+                    _activeTab.value = StudioTab.RENDER
+                    startPreviewCloudWorker(jobId, saved.durationMs, resolution, fps)
+                }
+                .onFailure { e ->
+                    _toastMessage.value = e.localizedMessage ?: "Failed to queue render job"
+                }
         }
     }
 
-    /**
-     * Advances a queued render job through QUEUED -> RENDERING -> COMPLETED in Firestore
-     * so users can monitor real-time cloud job telemetry synced across devices.
-     */
     private fun startPreviewCloudWorker(
         jobId: String,
         durationMs: Long,
@@ -552,17 +359,17 @@ class StudioViewModel(
             "4K" -> 5.8
             "1080p" -> 2.1
             else -> 0.9
-        } * (fps / 30.0)).toLong().coerceAtLeast(12L)
+        } * (fps / 30.0)).toLong().coerceAtLeast(8L)
 
         workerJobs[jobId] = viewModelScope.launch {
-            delay(1200L)
-            val steps = listOf(18L, 36L, 54L, 72L, 88L, 100L)
+            delay(1000L)
+            val steps = listOf(18L, 38L, 58L, 76L, 90L, 100L)
             for (pct in steps) {
-                val nextStatus = if (pct >= 100L) "COMPLETED" else "RENDERING"
+                val status = if (pct >= 100L) "COMPLETED" else "RENDERING"
                 val sizeMb = if (pct >= 100L) estMb else (estMb * pct / 100L)
-                val res = repository.updateRenderJobStatus(jobId, nextStatus, pct, sizeMb)
+                val res = repository.updateRenderJobStatus(jobId, status, pct, sizeMb)
                 if (res.isFailure) break
-                if (pct < 100L) delay(1600L)
+                if (pct < 100L) delay(1500L)
             }
             workerJobs.remove(jobId)
         }
@@ -587,7 +394,116 @@ class StudioViewModel(
         }
     }
 
-    fun findVaultItem(id: String): VaultItem? = AssetCatalog.findById(id)
+    fun seekTo(ms: Long) {
+        _playheadMs.value = ms.coerceIn(0L, _draftProject.value.durationMs)
+    }
+
+    fun toggleLoop() {
+        _loopEnabled.update { !it }
+    }
+
+    fun togglePlayback() {
+        if (_isPlaying.value) {
+            stopPlayback()
+        } else if (_draftProject.value.code.isBlank()) {
+            _toastMessage.value = "Tulis kode animasi terlebih dahulu"
+        } else {
+            startPlaybackClock()
+        }
+    }
+
+    private fun stopPlayback() {
+        playbackJob?.cancel()
+        playbackJob = null
+        _isPlaying.value = false
+    }
+
+    private fun startPlaybackClock() {
+        playbackJob?.cancel()
+        val dur = _draftProject.value.durationMs
+        if (_playheadMs.value >= dur) _playheadMs.value = 0L
+        _isPlaying.value = true
+        playbackJob = viewModelScope.launch {
+            while (_isPlaying.value) {
+                delay(33L)
+                val maxDur = _draftProject.value.durationMs
+                val next = _playheadMs.value + 33L
+                if (next >= maxDur) {
+                    if (_loopEnabled.value) {
+                        _playheadMs.value = 0L
+                    } else {
+                        _playheadMs.value = maxDur
+                        _isPlaying.value = false
+                    }
+                } else {
+                    _playheadMs.value = next
+                }
+            }
+        }
+    }
+
+    fun exportMp4(context: Context, webView: WebView?) {
+        if (_draftProject.value.code.isBlank()) {
+            _toastMessage.value = "Tulis kode animasi sebelum Export MP4"
+            return
+        }
+        if (webView == null) {
+            _toastMessage.value = "Preview belum siap. Tekan Run dulu."
+            return
+        }
+        if (_isExportingVideo.value) return
+        stopPlayback()
+        val project = _draftProject.value
+        viewModelScope.launch {
+            _isExportingVideo.value = true
+            _videoExportProgress.value = 0.02f
+            _videoExportStatus.value = "Menyiapkan encoder MP4..."
+            val result = WebCanvasVideoExporter.exportAndShareMp4(
+                context = context,
+                webView = webView,
+                project = project,
+                maxDurationMs = project.durationMs.coerceAtMost(MAX_DURATION_MS),
+                onProgress = { pct, msg ->
+                    _videoExportProgress.value = pct
+                    _videoExportStatus.value = msg
+                }
+            )
+            _isExportingVideo.value = false
+            result.onSuccess { out ->
+                _toastMessage.value = "MP4 siap: ${out.fileName} (${out.frameCount} frame, ${out.sizeKb} KB)"
+            }.onFailure { e ->
+                _toastMessage.value = "Export MP4 gagal: ${e.localizedMessage ?: "Codec error"}"
+            }
+        }
+    }
+
+    fun exportPng(context: Context, webView: WebView?) {
+        if (_draftProject.value.code.isBlank()) {
+            _toastMessage.value = "Tulis kode animasi sebelum Export PNG"
+            return
+        }
+        if (webView == null) {
+            _toastMessage.value = "Preview belum siap. Tekan Run dulu."
+            return
+        }
+        if (_isExportingPng.value) return
+        val project = _draftProject.value
+        viewModelScope.launch {
+            _isExportingPng.value = true
+            val result = WebCanvasVideoExporter.exportPngFrame(
+                context = context,
+                webView = webView,
+                project = project,
+                playheadMs = _playheadMs.value
+            )
+            _isExportingPng.value = false
+            result.onSuccess { fileName ->
+                _toastMessage.value = "PNG exported: $fileName"
+            }.onFailure { e ->
+                _toastMessage.value = "Export PNG gagal: ${e.localizedMessage ?: "Error"}"
+            }
+        }
+    }
 
     override fun onCleared() {
         playbackJob?.cancel()

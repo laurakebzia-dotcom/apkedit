@@ -356,3 +356,51 @@ test("Owner can create and update stickman_valley project with captions and call
   );
 });
 
+test("Owner can create and update code_canvas project with engine, code, and ffmpegCrf", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+  const projectRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("projects")
+    .doc("proj_code_01");
+
+  const payload = {
+    ...validProjectPayload(ALICE_UID, now),
+    stageId: "code_canvas",
+    aspectRatio: "9:16",
+    actors: [],
+    captions: [],
+    calloutLabel: "",
+    engine: "THREEJS",
+    code: "THREE3D.drawCube(ctx, width/2, height/2, 120, time, time, '#00E5FF');",
+    ffmpegCrf: 18,
+  };
+
+  await assertSucceeds(projectRef.set(payload));
+  await assertSucceeds(
+    projectRef.update({
+      engine: "REMOTION",
+      ffmpegCrf: 22,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Invalid engine must fail
+  await assertFails(
+    projectRef.update({
+      engine: "UNKNOWN_ENGINE",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Out-of-range CRF must fail
+  await assertFails(
+    projectRef.update({
+      ffmpegCrf: 99,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+
